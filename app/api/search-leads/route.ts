@@ -89,6 +89,9 @@ export async function POST(request: NextRequest) {
 
     const results = data.results || []
     
+    console.log('[v0] Results array length:', results.length)
+    console.log('[v0] First result sample:', JSON.stringify(results[0], null, 2))
+    
     if (results.length === 0) {
       return NextResponse.json({
         success: true,
@@ -99,18 +102,56 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    // Filtrar apenas com telefone
-    const leadsValidos = results
-      .filter((place: any) => place.formatted_phone_number && isPhoneBrazilian(place.formatted_phone_number))
-      .map((place: any) => ({
-        user_id: user.id,
-        nome_empresa: place.name,
-        telefone: place.formatted_phone_number,
-        cidade: place.formatted_address?.split(',').pop()?.trim() || 'Brasil',
-        termo_busca: finalQuery,
-        endereco: place.formatted_address || '',
-        created_at: new Date().toISOString(),
-      }))
+    // IMPORTANTE: Text Search NÃO retorna telefone!
+    // Precisamos chamar Place Details API para cada resultado
+    console.log('[v0] Buscando detalhes de', results.length, 'lugares...')
+    
+    const leadsValidos: any[] = []
+    
+    // Buscar detalhes em paralelo (máximo 5 por vez para não sobrecarregar)
+    const batchSize = 5
+    for (let i = 0; i < results.length; i += batchSize) {
+      const batch = results.slice(i, i + batchSize)
+      
+      const detailsPromises = batch.map(async (place: any) => {
+        try {
+          const detailsParams = new URLSearchParams({
+            place_id: place.place_id,
+            fields: 'name,formatted_phone_number,formatted_address',
+            language: 'pt-BR',
+            key: apiKey,
+          })
+          
+          const detailsUrl = `https://maps.googleapis.com/maps/api/place/details/json?${detailsParams.toString()}`
+          const detailsRes = await fetch(detailsUrl, { method: 'GET' })
+          const detailsData = await detailsRes.json()
+          
+          if (detailsData.status === 'OK' && detailsData.result) {
+            const detail = detailsData.result
+            console.log('[v0] Detail for', detail.name, '- Phone:', detail.formatted_phone_number || 'N/A')
+            
+            if (detail.formatted_phone_number && isPhoneBrazilian(detail.formatted_phone_number)) {
+              return {
+                user_id: user.id,
+                nome_empresa: detail.name,
+                telefone: detail.formatted_phone_number,
+                cidade: detail.formatted_address?.split(',').pop()?.trim() || 'Brasil',
+                termo_busca: finalQuery,
+                endereco: detail.formatted_address || '',
+                created_at: new Date().toISOString(),
+              }
+            }
+          }
+          return null
+        } catch (err) {
+          console.error('[v0] Error fetching details for', place.name, err)
+          return null
+        }
+      })
+      
+      const batchResults = await Promise.all(detailsPromises)
+      leadsValidos.push(...batchResults.filter(lead => lead !== null))
+    }
 
     console.log('[v0] Leads with valid phone:', leadsValidos.length)
 
