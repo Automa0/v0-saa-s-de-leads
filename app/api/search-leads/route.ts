@@ -40,10 +40,16 @@ export async function POST(request: NextRequest) {
     let allResults = []
     let page = 1
     let hasMore = true
-    const maxPages = 5
+    const maxPages = 20 // Aumentado para buscar mais resultados
+    const maxResults = 200 // Limite máximo de leads
 
     while (hasMore && page <= maxPages) {
       console.log('[v0] Buscando página:', page)
+
+      if (allResults.length >= maxResults) {
+        console.log('[v0] Limite máximo de resultados atingido:', allResults.length)
+        break
+      }
 
       try {
         const mapsResponse = await fetch('https://google.serper.dev/maps', {
@@ -164,7 +170,7 @@ export async function POST(request: NextRequest) {
       success: true,
       message: `${leads.length} empresas encontradas`,
       count: leads.length,
-      leads: leads.slice(0, 10),
+      leads: leads, // Retornar TODOS os leads, não limitar a 10
       total: leads.length,
       stats: {
         comContato: comContato.length,
