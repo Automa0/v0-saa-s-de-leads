@@ -18,7 +18,6 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
     setIsLoading(true)
     setLoadingCount(0)
 
-    // Simular contador progressivo durante a busca
     const countInterval = setInterval(() => {
       setLoadingCount((prev) => {
         if (prev >= 50) {
@@ -40,6 +39,15 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
 
       clearInterval(countInterval)
 
+      const contentType = response.headers.get('content-type')
+      if (!contentType?.includes('application/json')) {
+        const text = await response.text()
+        console.error('[v0] Resposta não é JSON:', contentType, text.substring(0, 200))
+        setError('Erro de conexão com o servidor. Tente novamente.')
+        setIsLoading(false)
+        return
+      }
+
       const data = await response.json()
 
       if (!response.ok) {
@@ -53,7 +61,7 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
 
       if (data.count > 0) {
         setSuccess(
-          `${data.count} empresas brasileiras encontradas! ${data.stats?.comContato || 0} com contato, ${data.stats?.semContato || 0} sem contato.`
+          `${data.count} empresas encontradas! ${data.stats?.comContato || 0} com contato.`
         )
       } else {
         setSuccess('Nenhuma empresa encontrada para essa busca.')
@@ -61,7 +69,6 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
 
       setLoadingCount(data.count)
 
-      // Aguardar um pouco para o usuário ver a mensagem, depois recarregar
       setTimeout(() => {
         setIsLoading(false)
         router.refresh()
