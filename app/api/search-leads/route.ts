@@ -28,56 +28,59 @@ export async function POST(request: NextRequest) {
     const apiKey = process.env.SERPER_API_KEY
     if (!apiKey) {
       return NextResponse.json(
-        { error: 'Chave da API Serper não configurada.' },
+        { error: 'API key não configurada.' },
         { status: 500 }
       )
     }
 
     const searchQuery = query.trim()
+
     let allResults = []
     let page = 1
     let hasMore = true
     const maxPages = 5
 
     while (hasMore && page <= maxPages) {
-      try {
-        const mapsResponse = await fetch('https://google.serper.dev/maps', {
-          method: 'POST',
-          headers: {
-            'X-API-KEY': apiKey,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            q: searchQuery,
-            gl: 'br',
-            hl: 'pt',
-            page: page,
-          }),
-        })
+      const mapsResponse = await fetch('https://google.serper.dev/maps', {
+        method: 'POST',
+        headers: {
+          'X-API-KEY': apiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          q: searchQuery,
+          gl: 'br',
+          hl: 'pt',
+          page: page,
+        }),
+      })
 
-        if (!mapsResponse.ok) {
-          hasMore = false
-          break
-        }
-
-        const contentType = mapsResponse.headers.get('content-type')
-        if (!contentType?.includes('application/json')) {
-          hasMore = false
-          break
-        }
-
-        const mapsData = await mapsResponse.json()
-        const places = mapsData.places || []
-
-        if (places.length === 0) {
-          hasMore = false
-        } else {
-          allResults.push(...places)
-          page++
-        }
-      } catch (err) {
+      if (!mapsResponse.ok) {
         hasMore = false
         break
+      }
+
+      const contentType = mapsResponse.headers.get('content-type')
+      if (!contentType?.includes('application/json')) {
+        hasMore = false
+        break
+      }
+
+      let mapsData
+      try {
+        mapsData = await mapsResponse.json()
+      } catch {
+        hasMore = false
+        break
+      }
+
+      const places = mapsData.places || []
+
+      if (places.length === 0) {
+        hasMore = false
+      } else {
+        allResults.push(...places)
+        page++
       }
     }
 
@@ -114,7 +117,10 @@ export async function POST(request: NextRequest) {
     const leads = todosLugares.map((place: any) => ({
       user_id: user.id,
       nome_empresa: place.title,
-      telefone: place.phoneNumber && isPhoneBrazilian(place.phoneNumber) ? place.phoneNumber : 'Não informado',
+      telefone:
+        place.phoneNumber && isPhoneBrazilian(place.phoneNumber)
+          ? place.phoneNumber
+          : 'Não informado',
       cidade: 'Brasil',
       termo_busca: searchQuery,
       endereco: place.address || place.type || '',
@@ -148,9 +154,10 @@ export async function POST(request: NextRequest) {
       },
     })
   } catch (error) {
+    console.error('[v0] Erro:', error)
     return NextResponse.json(
       {
-        error: error instanceof Error ? error.message : 'Erro ao buscar leads',
+        error: error instanceof Error ? error.message : 'Erro ao buscar',
       },
       { status: 500 }
     )
