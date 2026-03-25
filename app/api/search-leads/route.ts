@@ -1,33 +1,10 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextRequest, NextResponse } from 'next/server'
 
-// Lista de termos a filtrar (remover resultados indesejados)
-const FILTER_TERMS = [
-  'whatsapp',
-  'suporte',
-  'central de ajuda',
-  'como falar',
-  '10 opções',
-  'melhor',
-  'lista',
-  'contato',
-  'faq',
-  'ajuda',
-  'tutorial',
-  'termo',
-  'política',
-  'privacidade',
-]
-
 function isPhoneBrazilian(phone: string): boolean {
   if (!phone) return false
   const numero = phone.replace(/\D/g, '')
   return numero.startsWith('55') || (numero.length >= 10 && numero.length <= 11)
-}
-
-function shouldFilterResult(title: string, snippet: string): boolean {
-  const fullText = (title + ' ' + snippet).toLowerCase()
-  return FILTER_TERMS.some((term) => fullText.includes(term))
 }
 
 export async function POST(request: NextRequest) {
@@ -57,27 +34,27 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Montar query no formato solicitado: "{busca} Brasil telefone empresa"
-    const searchQuery = `${query.trim()} Brasil telefone empresa`
-    console.log('[v0] Query de busca:', searchQuery)
+    // Montar query: adicionar "Brasil" no final
+    const searchQuery = `${query.trim()} Brasil`
+    console.log('[v0] Query de busca (Google Maps):', searchQuery)
 
-    let allResults = []
+    let allPlaces = []
     let page = 1
     let hasMore = true
-    const maxPages = 20
+    const maxPages = 10
     const maxResults = 200
 
     while (hasMore && page <= maxPages) {
       console.log('[v0] Buscando página:', page)
 
-      if (allResults.length >= maxResults) {
-        console.log('[v0] Limite máximo de resultados atingido:', allResults.length)
+      if (allPlaces.length >= maxResults) {
+        console.log('[v0] Limite máximo de resultados atingido:', allPlaces.length)
         break
       }
 
       try {
-        // Usar endpoint /search (Web Search) em vez de /maps para melhor cobertura
-        const searchResponse = await fetch('https://google.serper.dev/search', {
+        // Usar endpoint /maps (Google Maps places_results)
+        const mapsResponse = await fetch('https://google.serper.dev/maps', {
           method: 'POST',
           headers: {
             'X-API-KEY': apiKey,
@@ -87,35 +64,34 @@ export async function POST(request: NextRequest) {
             q: searchQuery,
             gl: 'br',
             hl: 'pt',
-            num: 100,
             page: page,
           }),
         })
 
-        console.log('[v0] Status resposta Serper:', searchResponse.status)
+        console.log('[v0] Status resposta Serper Maps:', mapsResponse.status)
 
-        if (!searchResponse.ok) {
-          console.error('[v0] Erro Serper página', page, ':', searchResponse.status)
+        if (!mapsResponse.ok) {
+          console.error('[v0] Erro Serper Maps página', page, ':', mapsResponse.status)
           hasMore = false
           break
         }
 
-        const contentType = searchResponse.headers.get('content-type')
+        const contentType = mapsResponse.headers.get('content-type')
         if (!contentType?.includes('application/json')) {
           console.error('[v0] Resposta não é JSON. Content-Type:', contentType)
           hasMore = false
           break
         }
 
-        const searchData = await searchResponse.json()
-        const results = searchData.organic || []
+        const mapsData = await mapsResponse.json()
+        const places = mapsData.places || []
 
-        console.log('[v0] Resultados página', page, ':', results.length)
+        console.log('[v0] Resultados Google Maps página', page, ':', places.length)
 
-        if (results.length === 0) {
+        if (places.length === 0) {
           hasMore = false
         } else {
-          allResults.push(...results)
+          allPlaces.push(...places)
           page++
         }
       } catch (fetchError) {
@@ -125,74 +101,46 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    console.log('[v0] Total de resultados brutos:', allResults.length)
+    console.log('[v0] Total de resultados Google Maps:', allPlaces.length)
 
-    // Filtrar resultados indesejados
-    const resultsFilterados = allResults.filter((result: any) => {
-      if (!result.title?.trim()) return false
-      if (shouldFilterResult(result.title, result.snippet || '')) return false
-      return true
-    })
-
-    console.log('[v0] Resultados após filtro:', resultsFilterados.length)
-
-    if (resultsFilterados.length === 0) {
+    if (allPlaces.length === 0) {
       return NextResponse.json({
         success: true,
-        message: 'Nenhuma empresa encontrada',
+        message: 'Nenhuma empresa encontrada no Google Maps',
         count: 0,
         leads: [],
       })
     }
 
-    // Extrair telefone do snippet se disponível
-    function extrairTelefone(texto: string): string | null {
-      if (!texto) return null
-      const patterns = [
-        /(\(?\d{2}\)?\s?\d{4,5}-?\d{4})/,
-        /(\+55\s?)?(\d{2})\s?\d{4,5}-?\d{4}/,
-        /(\d{10,11})/,
-      ]
-      for (const pattern of patterns) {
-        const match = texto.match(pattern)
-        if (match) {
-          const numero = match[0].replace(/\D/g, '')
-          if (isPhoneBrazilian(numero)) {
-            return match[0]
-          }
+    // FILTRO CRÍTICO: Validar que CADA lugar tem name E phone
+    const leadsValidos = allPlaces
+      .filter((place: any) => {
+        // Deve ter nome
+        if (!place.title?.trim()) {
+          console.log('[v0] Descartado - sem nome:', place)
+          return false
         }
-      }
-      return null
-    }
-
-    // FILTRO CRÍTICO: Só aceitar leads que têm telefone válido
-    const leadsComTelefone = resultsFilterados
-      .map((result: any) => {
-        const telefone = extrairTelefone(result.snippet || '')
-        if (telefone && isPhoneBrazilian(telefone)) {
-          return {
-            ...result,
-            telefone: telefone,
-          }
+        // Deve ter telefone
+        if (!place.phoneNumber?.trim()) {
+          console.log('[v0] Descartado - sem telefone:', place.title)
+          return false
         }
-        return null
+        // Telefone deve ser válido (brasileiro)
+        if (!isPhoneBrazilian(place.phoneNumber)) {
+          console.log('[v0] Descartado - telefone inválido:', place.title, place.phoneNumber)
+          return false
+        }
+        return true
       })
-      .filter((item: any) => item !== null)
+      .map((place: any) => ({
+        title: place.title,
+        phoneNumber: place.phoneNumber,
+        address: place.address || '',
+      }))
 
-    console.log('[v0] Leads com telefone válido:', leadsComTelefone.length)
+    console.log('[v0] Leads válidos com name + phone:', leadsValidos.length)
 
-    // RESULTADO FINAL: Apenas empresas com telefone válido
-    const leads = leadsComTelefone.map((result: any) => ({
-      user_id: user.id,
-      nome_empresa: result.title,
-      telefone: result.telefone,
-      cidade: 'Brasil',
-      termo_busca: query.trim(),
-      endereco: result.snippet || '',
-      created_at: new Date().toISOString(),
-    }))
-
-    if (leads.length === 0) {
+    if (leadsValidos.length === 0) {
       return NextResponse.json({
         success: true,
         message: 'Nenhuma empresa com telefone encontrada',
@@ -201,7 +149,18 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    console.log('[v0] Leads para salvar:', leads.length)
+    console.log('[v0] Leads para salvar:', leadsValidos.length)
+
+    // Preparar leads para banco de dados
+    const leads = leadsValidos.map((place: any) => ({
+      user_id: user.id,
+      nome_empresa: place.title,
+      telefone: place.phoneNumber,
+      cidade: 'Brasil',
+      termo_busca: query.trim(),
+      endereco: place.address || '',
+      created_at: new Date().toISOString(),
+    }))
 
     const { error } = await supabase.from('leads').insert(leads)
 
@@ -214,7 +173,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `${leads.length} empresas prontas para contato`,
+      message: `${leads.length} empresas encontradas no Google Maps`,
       count: leads.length,
       leads: leads,
       total: leads.length,
