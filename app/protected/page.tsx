@@ -16,6 +16,7 @@ interface Lead {
   telefone: string
   cidade: string
   termo_busca: string
+  endereco?: string
   created_at: string
 }
 
@@ -30,11 +31,13 @@ export default async function DashboardPage() {
     redirect('/auth/login')
   }
 
-  const { data: leads } = await supabase
+  const { data: leadsData } = await supabase
     .from('leads')
     .select('*')
     .eq('user_id', user.id)
     .order('created_at', { ascending: false })
+
+  const leads = (leadsData || []) as Lead[]
 
   const signOut = async () => {
     'use server'
@@ -81,7 +84,7 @@ export default async function DashboardPage() {
         {/* Leads Section */}
         <div className="space-y-3 sm:space-y-4">
           <h2 className="text-lg font-semibold text-gray-900 sm:text-xl">Meus Leads</h2>
-          <LeadsTable leads={leads || []} />
+          <LeadsTable leads={leads} />
         </div>
       </main>
     </div>
