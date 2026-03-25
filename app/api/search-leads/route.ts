@@ -27,7 +27,6 @@ export async function POST(request: NextRequest) {
 
     const apiKey = process.env.SERPER_API_KEY
     if (!apiKey) {
-      console.error('[v0] SERPER_API_KEY não está configurada')
       return NextResponse.json(
         { error: 'Chave da API Serper não configurada.' },
         { status: 500 }
@@ -35,16 +34,12 @@ export async function POST(request: NextRequest) {
     }
 
     const searchQuery = query.trim()
-    console.log('[v0] Iniciando busca paginada:', searchQuery)
-
     let allResults = []
     let page = 1
     let hasMore = true
     const maxPages = 5
 
     while (hasMore && page <= maxPages) {
-      console.log('[v0] Buscando página:', page)
-
       try {
         const mapsResponse = await fetch('https://google.serper.dev/maps', {
           method: 'POST',
@@ -60,18 +55,13 @@ export async function POST(request: NextRequest) {
           }),
         })
 
-        console.log('[v0] Status resposta Serper:', mapsResponse.status)
-
         if (!mapsResponse.ok) {
-          const errorText = await mapsResponse.text()
-          console.error('[v0] Erro Serper página', page, ':', mapsResponse.status)
           hasMore = false
           break
         }
 
         const contentType = mapsResponse.headers.get('content-type')
         if (!contentType?.includes('application/json')) {
-          console.error('[v0] Resposta não é JSON. Content-Type:', contentType)
           hasMore = false
           break
         }
@@ -79,22 +69,17 @@ export async function POST(request: NextRequest) {
         const mapsData = await mapsResponse.json()
         const places = mapsData.places || []
 
-        console.log('[v0] Resultados página', page, ':', places.length)
-
         if (places.length === 0) {
           hasMore = false
         } else {
           allResults.push(...places)
           page++
         }
-      } catch (fetchError) {
-        console.error('[v0] Erro ao buscar página', page, ':', fetchError)
+      } catch (err) {
         hasMore = false
         break
       }
     }
-
-    console.log('[v0] Total de resultados:', allResults.length)
 
     if (allResults.length === 0) {
       return NextResponse.json({
@@ -113,8 +98,6 @@ export async function POST(request: NextRequest) {
       return true
     })
 
-    console.log('[v0] Empresas brasileiras:', empresasBR.length)
-
     const comContato: any[] = []
     const semContato: any[] = []
 
@@ -125,8 +108,6 @@ export async function POST(request: NextRequest) {
         semContato.push(place)
       }
     })
-
-    console.log('[v0] Com contato:', comContato.length, '| Sem contato:', semContato.length)
 
     const todosLugares = [...comContato, ...semContato]
 
@@ -143,22 +124,17 @@ export async function POST(request: NextRequest) {
     if (leads.length === 0) {
       return NextResponse.json({
         success: true,
-        message: 'Nenhuma empresa brasileira encontrada',
+        message: 'Nenhuma empresa encontrada',
         count: 0,
         leads: [],
       })
     }
 
-    console.log('[v0] Leads para salvar:', leads.length)
-
     const { error } = await supabase.from('leads').insert(leads)
 
     if (error) {
-      console.error('[v0] Erro ao salvar leads:', error)
       throw error
     }
-
-    console.log('[v0] Leads salvos com sucesso')
 
     return NextResponse.json({
       success: true,
@@ -172,7 +148,6 @@ export async function POST(request: NextRequest) {
       },
     })
   } catch (error) {
-    console.error('[v0] Erro na busca:', error)
     return NextResponse.json(
       {
         error: error instanceof Error ? error.message : 'Erro ao buscar leads',
