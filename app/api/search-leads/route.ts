@@ -76,6 +76,11 @@ async function searchPlaces(query: string, apiKey: string, pageToken?: string) {
     const data = await response.json()
     console.log('[v0] Status da API:', data.status)
     console.log('[v0] Resultados retornados:', data.results?.length || 0)
+    
+    // Se REQUEST_DENIED, logar o erro
+    if (data.status === 'REQUEST_DENIED') {
+      console.error('[v0] REQUEST_DENIED - Chave API inválida ou sem permissão. Error:', data.error_message)
+    }
 
     return {
       results: data.results || [],
@@ -106,14 +111,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const apiKey = process.env.GOOGLE_MAPS_API_KEY
+    const apiKey = process.env.GOOGLE_PLACES_API_KEY
     console.log('[v0] Verificando API Key:', apiKey ? 'Presente' : 'Não encontrada')
-    console.log('[v0] Env vars disponíveis:', Object.keys(process.env).filter(k => k.includes('GOOGLE') || k.includes('MAPS')))
+    console.log('[v0] Env vars disponíveis:', Object.keys(process.env).filter(k => k.includes('GOOGLE') || k.includes('PLACES')))
     
     if (!apiKey) {
-      console.error('[v0] GOOGLE_MAPS_API_KEY não está configurada')
+      console.error('[v0] GOOGLE_PLACES_API_KEY não está configurada')
       return NextResponse.json(
-        { error: 'Google Maps API não está configurada. Configure a variável GOOGLE_MAPS_API_KEY nas Settings > Vars' },
+        { error: 'Google Places API não está configurada. Configure a variável GOOGLE_PLACES_API_KEY nas Settings > Vars' },
         { status: 500 }
       )
     }
