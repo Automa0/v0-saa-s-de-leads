@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { LeadsTable } from '@/components/leads-table'
+import { SearchCompaniesClient } from '@/components/search-companies-client'
 import { Button } from '@/components/ui/button'
 import { LogOut } from 'lucide-react'
 import { redirect } from 'next/navigation'
@@ -85,26 +86,4 @@ export default async function DashboardPage() {
       </main>
     </div>
   )
-}
-
-// Client component for search
-import { SearchCompanies } from '@/components/search-companies'
-import { useRouter } from 'next/navigation'
-
-function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
-  const router = useRouter()
-
-  const handleSearch = async (type: string, city: string) => {
-    const response = await fetch('/api/search-leads', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type, city }),
-    })
-
-    if (response.ok) {
-      router.refresh()
-    }
-  }
-
-  return <SearchCompanies onSearch={handleSearch} />
 }
