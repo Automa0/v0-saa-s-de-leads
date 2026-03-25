@@ -14,9 +14,21 @@ function isPhoneBrazilian(phone: string): boolean {
 
 async function getPlaceDetails(placeId: string, apiKey: string): Promise<PlaceDetails | null> {
   try {
-    const response = await fetch(
-      `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=name,formatted_phone_number&language=pt&key=${apiKey}`
-    )
+    const params = new URLSearchParams({
+      place_id: placeId,
+      fields: 'name,formatted_phone_number',
+      language: 'pt-BR',
+      key: apiKey,
+    })
+
+    const url = `https://maps.googleapis.com/maps/api/place/details/json?${params.toString()}`
+
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    })
 
     if (!response.ok) {
       console.error('[v0] Erro ao obter detalhes do lugar:', response.status)
@@ -42,31 +54,28 @@ async function getPlaceDetails(placeId: string, apiKey: string): Promise<PlaceDe
 
 async function searchPlaces(query: string, apiKey: string, pageToken?: string) {
   try {
-    const body: any = {
+    // Construir query string (GET, não POST)
+    const params = new URLSearchParams({
       query: query,
       region: 'br',
       language: 'pt-BR',
-    }
+      key: apiKey,
+    })
 
     if (pageToken) {
-      body.pagetoken = pageToken
+      params.append('pagetoken', pageToken)
     }
 
+    const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?${params.toString()}`
     console.log('[v0] Query final enviada:', query)
+    console.log('[v0] URL:', url.replace(apiKey, 'API_KEY_HIDDEN'))
 
-    const response = await fetch(
-      'https://maps.googleapis.com/maps/api/place/textsearch/json',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          ...body,
-          key: apiKey,
-        }),
-      }
-    )
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    })
 
     if (!response.ok) {
       console.error('[v0] Erro na busca Google Places:', response.status)
