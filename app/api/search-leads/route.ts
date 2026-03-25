@@ -120,9 +120,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const apiKey = process.env.GOOGLE_PLACES_API_KEY
+    const apiKey = process.env.GOOGLE_PLACES_API_KEY?.trim()
     console.log('[v0] Verificando API Key:', apiKey ? 'Presente' : 'Não encontrada')
-    console.log('[v0] Env vars disponíveis:', Object.keys(process.env).filter(k => k.includes('GOOGLE') || k.includes('PLACES')))
+    console.log('[v0] Comprimento da chave:', apiKey?.length || 0)
     
     if (!apiKey) {
       console.error('[v0] GOOGLE_PLACES_API_KEY não está configurada')
@@ -134,40 +134,17 @@ export async function POST(request: NextRequest) {
 
     console.log('[v0] Buscando: ', query)
 
-    // ETAPA 1: Melhorar a query automaticamente
-    let improvedQuery = query.trim()
-    
-    // Se a query não mencionar "empresas" ou "serviços", adicionar
-    if (!improvedQuery.toLowerCase().includes('empresa') && 
-        !improvedQuery.toLowerCase().includes('serviço') &&
-        !improvedQuery.toLowerCase().includes('loja') &&
-        !improvedQuery.toLowerCase().includes('service')) {
-      improvedQuery = `${improvedQuery} empresas brasil`
-    } else if (!improvedQuery.toLowerCase().includes('brasil')) {
-      improvedQuery = `${improvedQuery} brasil`
-    }
-    
-    console.log('[v0] Query original:', query.trim())
-    console.log('[v0] Query melhorada:', improvedQuery)
+    // Query simples - sem adicionar "empresas brasil"
+    // O Google Places já entende a intenção
+    const finalQuery = query.trim()
+    console.log('[v0] Query final:', finalQuery)
 
-    // ETAPA 2: Text Search
-    let searchResult = await searchPlaces(improvedQuery, apiKey, pageToken)
+    // ETAPA 1: Fazer busca no Google Places
+    const searchResult = await searchPlaces(finalQuery, apiKey, pageToken)
     let { results, next_page_token, status } = searchResult
 
     console.log('[v0] Status da busca:', status)
     console.log('[v0] Resultados encontrados:', results.length)
-
-    // ETAPA 3: Se ZERO_RESULTS, tentar novamente com "serviços"
-    if (status === 'ZERO_RESULTS' && !improvedQuery.includes('serviço')) {
-      console.log('[v0] ZERO_RESULTS detectado, refazendo busca com "serviços"')
-      improvedQuery = improvedQuery.replace('empresas', 'serviços')
-      searchResult = await searchPlaces(improvedQuery, apiKey, pageToken)
-      results = searchResult.results
-      next_page_token = searchResult.next_page_token
-      status = searchResult.status
-      console.log('[v0] Nova busca status:', status)
-      console.log('[v0] Novos resultados:', results.length)
-    }
 
     if (results.length === 0) {
       return NextResponse.json({
