@@ -15,61 +15,62 @@ export async function POST(request: NextRequest) {
     }
 
     // Verificar se a chave da API está configurada
-    const apiKey = process.env.GOOGLE_PLACES_API_KEY
+    const apiKey = process.env.SERPER_API_KEY
     if (!apiKey) {
-      console.error('[v0] GOOGLE_PLACES_API_KEY não está configurada')
+      console.error('[v0] SERPER_API_KEY não está configurada')
       return NextResponse.json(
-        { error: 'Chave da API do Google não configurada. Entre em contato com o suporte.' },
+        { error: 'Chave da API Serper não configurada. Entre em contato com o suporte.' },
         { status: 500 }
       )
     }
 
-    // Construir a query para Google Places API
-    const searchQuery = `${type} em ${city}`
+    // Construir a query para Serper API
+    const searchQuery = `${type} ${city}`
 
-    console.log('[v0] Buscando na Google Places API:', searchQuery)
-    console.log('[v0] API Key presente:', apiKey.substring(0, 10) + '...')
+    console.log('[v0] Buscando na Serper API:', searchQuery)
 
-    // Chamar Google Places API
-    const placesResponse = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    // Chamar Serper API para encontrar empresas
+    const serperResponse = await fetch('https://google.serper.dev/search', {
       method: 'POST',
       headers: {
+        'X-API-KEY': apiKey,
         'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask':
-          'places.displayName,places.formattedAddress,places.internationalPhoneNumber,places.id',
       },
       body: JSON.stringify({
-        textQuery: searchQuery,
-        maxResultCount: 10,
+        q: searchQuery,
+        num: 10,
+        type: 'search',
       }),
     })
 
-    if (!placesResponse.ok) {
-      console.error('[v0] Erro Google Places:', placesResponse.status, placesResponse.statusText)
-      const errorText = await placesResponse.text()
+    if (!serperResponse.ok) {
+      console.error('[v0] Erro Serper:', serperResponse.status, serperResponse.statusText)
+      const errorText = await serperResponse.text()
       console.error('[v0] Error details:', errorText)
-      throw new Error(`Google Places API error: ${placesResponse.statusText}`)
+      throw new Error(`Serper API error: ${serperResponse.statusText}`)
     }
 
-    const placesData = await placesResponse.json()
+    const serperData = await serperResponse.json()
 
-    console.log('[v0] Resultados Google Places:', placesData)
+    console.log('[v0] Resultados Serper:', serperData.organic?.length || 0, 'resultados')
 
     // Extrair e processar resultados
-    if (!placesData.places || placesData.places.length === 0) {
+    if (!serperData.organic || serperData.organic.length === 0) {
       return NextResponse.json({ success: true, message: 'Nenhum resultado encontrado' })
     }
 
-    // Salvar cada resultado como um lead
-    const leads = placesData.places.map((place: any) => ({
-      user_id: user.id,
-      nome_empresa: place.displayName?.text || 'N/A',
-      telefone: place.internationalPhoneNumber || 'N/A',
-      cidade: city,
-      termo_busca: type,
-      created_at: new Date().toISOString(),
-    }))
+    // Criar leads a partir dos resultados de busca
+    const leads = serperData.organic
+      .slice(0, 10)
+      .map((result: any, index: number) => ({
+        user_id: user.id,
+        nome_empresa: result.title || `Empresa ${index + 1}`,
+        telefone: extrairTelefone(result.snippet) || 'Não informado',
+        cidade: city,
+        termo_busca: type,
+        endereco: result.snippet || '',
+        created_at: new Date().toISOString(),
+      }))
 
     console.log('[v0] Leads para salvar:', leads.length)
 
@@ -97,5 +98,25 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     )
   }
+}
+
+// Função auxiliar para extrair telefone de um texto
+function extrairTelefone(texto: string): string | null {
+  if (!texto) return null
+  // Padrões de telefone brasileiro
+  const patterns = [
+    /\(?(\d{2})\)?\s?9?\d{4}-?\d{4}/, // (11) 98765-4321 ou (11) 8765-4321
+    /(\+55\s?)?(\d{2})\s?9?\d{4}-?\d{4}/, // +55 11 98765-4321
+    /\d{2}\s9\d{3}-\d{4}/, // 11 98765-4321
+  ]
+
+  for (const pattern of patterns) {
+    const match = texto.match(pattern)
+    if (match) {
+      return match[0]
+    }
+  }
+
+  return null
 }
 
