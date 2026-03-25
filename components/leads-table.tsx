@@ -1,7 +1,7 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
-import { MessageCircle, Trash2, Phone, RefreshCw, Checkbox } from 'lucide-react'
+import { MessageCircle, Trash2, Phone, RefreshCw } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
@@ -108,10 +108,11 @@ export function LeadsTable({ leads }: LeadsTableProps) {
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 cursor-pointer">
-            <Checkbox
+            <input
+              type="checkbox"
               checked={selectedIds.size === leads.length}
               onChange={handleSelectAll}
-              className="rounded"
+              className="rounded cursor-pointer w-4 h-4"
             />
             <span className="text-sm text-gray-600">
               {selectedIds.size > 0 ? `${selectedIds.size} selecionado(s)` : 'Selecionar tudo'}
