@@ -101,10 +101,13 @@ export async function POST(request: NextRequest) {
     }
 
     const apiKey = process.env.GOOGLE_MAPS_API_KEY
+    console.log('[v0] Verificando API Key:', apiKey ? 'Presente' : 'Não encontrada')
+    console.log('[v0] Env vars disponíveis:', Object.keys(process.env).filter(k => k.includes('GOOGLE') || k.includes('MAPS')))
+    
     if (!apiKey) {
       console.error('[v0] GOOGLE_MAPS_API_KEY não está configurada')
       return NextResponse.json(
-        { error: 'Google Maps API não está configurada' },
+        { error: 'Google Maps API não está configurada. Configure a variável GOOGLE_MAPS_API_KEY nas Settings > Vars' },
         { status: 500 }
       )
     }
