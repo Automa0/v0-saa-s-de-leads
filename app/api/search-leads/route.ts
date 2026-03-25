@@ -14,17 +14,28 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    // Verificar se a chave da API está configurada
+    const apiKey = process.env.GOOGLE_PLACES_API_KEY
+    if (!apiKey) {
+      console.error('[v0] GOOGLE_PLACES_API_KEY não está configurada')
+      return NextResponse.json(
+        { error: 'Chave da API do Google não configurada. Entre em contato com o suporte.' },
+        { status: 500 }
+      )
+    }
+
     // Construir a query para Google Places API
     const searchQuery = `${type} em ${city}`
 
     console.log('[v0] Buscando na Google Places API:', searchQuery)
+    console.log('[v0] API Key presente:', apiKey.substring(0, 10) + '...')
 
     // Chamar Google Places API
     const placesResponse = await fetch('https://places.googleapis.com/v1/places:searchText', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Goog-Api-Key': process.env.GOOGLE_PLACES_API_KEY || '',
+        'X-Goog-Api-Key': apiKey,
         'X-Goog-FieldMask':
           'places.displayName,places.formattedAddress,places.internationalPhoneNumber,places.id',
       },
