@@ -1,10 +1,30 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextRequest, NextResponse } from 'next/server'
 
+// Lista de termos a filtrar (remover resultados indesejados)
+const FILTER_TERMS = [
+  'whatsapp',
+  'suporte',
+  'central de ajuda',
+  'como falar',
+  'contato whatsapp',
+  'faq',
+  'ajuda',
+  'tutorial',
+  'termo',
+  'política',
+  'privacidade',
+]
+
 function isPhoneBrazilian(phone: string): boolean {
   if (!phone) return false
   const numero = phone.replace(/\D/g, '')
   return numero.startsWith('55') || (numero.length >= 10 && numero.length <= 11)
+}
+
+function shouldFilterResult(title: string, snippet: string): boolean {
+  const fullText = (title + ' ' + snippet).toLowerCase()
+  return FILTER_TERMS.some((term) => fullText.includes(term))
 }
 
 export async function POST(request: NextRequest) {
@@ -34,14 +54,15 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const searchQuery = query.trim()
-    console.log('[v0] Iniciando busca paginada:', searchQuery)
+    // Montar query no formato solicitado: "{busca} Brasil telefone empresa"
+    const searchQuery = `${query.trim()} Brasil telefone empresa`
+    console.log('[v0] Query de busca:', searchQuery)
 
     let allResults = []
     let page = 1
     let hasMore = true
-    const maxPages = 20 // Aumentado para buscar mais resultados
-    const maxResults = 200 // Limite máximo de leads
+    const maxPages = 20
+    const maxResults = 200
 
     while (hasMore && page <= maxPages) {
       console.log('[v0] Buscando página:', page)
@@ -52,7 +73,8 @@ export async function POST(request: NextRequest) {
       }
 
       try {
-        const mapsResponse = await fetch('https://google.serper.dev/maps', {
+        // Usar endpoint /search (Web Search) em vez de /maps para melhor cobertura
+        const searchResponse = await fetch('https://google.serper.dev/search', {
           method: 'POST',
           headers: {
             'X-API-KEY': apiKey,
@@ -62,35 +84,35 @@ export async function POST(request: NextRequest) {
             q: searchQuery,
             gl: 'br',
             hl: 'pt',
+            num: 100,
             page: page,
           }),
         })
 
-        console.log('[v0] Status resposta Serper:', mapsResponse.status)
+        console.log('[v0] Status resposta Serper:', searchResponse.status)
 
-        if (!mapsResponse.ok) {
-          const errorText = await mapsResponse.text()
-          console.error('[v0] Erro Serper página', page, ':', mapsResponse.status)
+        if (!searchResponse.ok) {
+          console.error('[v0] Erro Serper página', page, ':', searchResponse.status)
           hasMore = false
           break
         }
 
-        const contentType = mapsResponse.headers.get('content-type')
+        const contentType = searchResponse.headers.get('content-type')
         if (!contentType?.includes('application/json')) {
           console.error('[v0] Resposta não é JSON. Content-Type:', contentType)
           hasMore = false
           break
         }
 
-        const mapsData = await mapsResponse.json()
-        const places = mapsData.places || []
+        const searchData = await searchResponse.json()
+        const results = searchData.organic || []
 
-        console.log('[v0] Resultados página', page, ':', places.length)
+        console.log('[v0] Resultados página', page, ':', results.length)
 
-        if (places.length === 0) {
+        if (results.length === 0) {
           hasMore = false
         } else {
-          allResults.push(...places)
+          allResults.push(...results)
           page++
         }
       } catch (fetchError) {
@@ -100,9 +122,18 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    console.log('[v0] Total de resultados:', allResults.length)
+    console.log('[v0] Total de resultados brutos:', allResults.length)
 
-    if (allResults.length === 0) {
+    // Filtrar resultados indesejados
+    const resultsFilterados = allResults.filter((result: any) => {
+      if (!result.title?.trim()) return false
+      if (shouldFilterResult(result.title, result.snippet || '')) return false
+      return true
+    })
+
+    console.log('[v0] Resultados após filtro:', resultsFilterados.length)
+
+    if (resultsFilterados.length === 0) {
       return NextResponse.json({
         success: true,
         message: 'Nenhuma empresa encontrada',
@@ -111,45 +142,63 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    const empresasBR = allResults.filter((place: any) => {
-      if (!place.title?.trim()) return false
-      if (place.phoneNumber) {
-        return isPhoneBrazilian(place.phoneNumber)
+    // Extrair telefone do snippet se disponível
+    function extrairTelefone(texto: string): string | null {
+      if (!texto) return null
+      const patterns = [
+        /(\(?\d{2}\)?\s?\d{4,5}-?\d{4})/,
+        /(\+55\s?)?(\d{2})\s?\d{4,5}-?\d{4}/,
+        /(\d{10,11})/,
+      ]
+      for (const pattern of patterns) {
+        const match = texto.match(pattern)
+        if (match) {
+          const numero = match[0].replace(/\D/g, '')
+          if (isPhoneBrazilian(numero)) {
+            return match[0]
+          }
+        }
       }
-      return true
-    })
-
-    console.log('[v0] Empresas brasileiras:', empresasBR.length)
+      return null
+    }
 
     const comContato: any[] = []
     const semContato: any[] = []
 
-    empresasBR.forEach((place: any) => {
-      if (place.phoneNumber && isPhoneBrazilian(place.phoneNumber)) {
-        comContato.push(place)
+    resultsFilterados.forEach((result: any) => {
+      const telefone = extrairTelefone(result.snippet || '')
+      if (telefone && isPhoneBrazilian(telefone)) {
+        comContato.push({
+          ...result,
+          telefone: telefone,
+        })
       } else {
-        semContato.push(place)
+        semContato.push({
+          ...result,
+          telefone: null,
+        })
       }
     })
 
     console.log('[v0] Com contato:', comContato.length, '| Sem contato:', semContato.length)
 
-    const todosLugares = [...comContato, ...semContato]
+    // Priorizar resultados com contato
+    const todosResultados = [...comContato, ...semContato]
 
-    const leads = todosLugares.map((place: any) => ({
+    const leads = todosResultados.map((result: any) => ({
       user_id: user.id,
-      nome_empresa: place.title,
-      telefone: place.phoneNumber && isPhoneBrazilian(place.phoneNumber) ? place.phoneNumber : 'Não informado',
+      nome_empresa: result.title,
+      telefone: result.telefone || 'Não informado',
       cidade: 'Brasil',
-      termo_busca: searchQuery,
-      endereco: place.address || place.type || '',
+      termo_busca: query.trim(),
+      endereco: result.snippet || result.description || '',
       created_at: new Date().toISOString(),
     }))
 
     if (leads.length === 0) {
       return NextResponse.json({
         success: true,
-        message: 'Nenhuma empresa brasileira encontrada',
+        message: 'Nenhuma empresa encontrada',
         count: 0,
         leads: [],
       })
@@ -170,7 +219,7 @@ export async function POST(request: NextRequest) {
       success: true,
       message: `${leads.length} empresas encontradas`,
       count: leads.length,
-      leads: leads, // Retornar TODOS os leads, não limitar a 10
+      leads: leads,
       total: leads.length,
       stats: {
         comContato: comContato.length,
@@ -187,3 +236,4 @@ export async function POST(request: NextRequest) {
     )
   }
 }
+
