@@ -74,7 +74,7 @@ const ESTADOS_POR_REGIAO: Record<string, Array<{ label: string; value: string }>
 // Principais cidades por estado para busca
 const CIDADES_POR_ESTADO: Record<string, string[]> = {
   SP: ['São Paulo', 'Campinas', 'Santos', 'Sorocaba', 'Jundiaí'],
-  RJ: ['Rio de Janeiro', 'Niterói', 'Duque de Caxias', 'Nova Iguaçu', 'Rio das Ostras'],
+  RJ: ['Rio de Janeiro', 'Niterói', 'Duque de Caxias', 'Nova Iguaçu', 'Rio das Ostras', 'Araruama'],
   MG: ['Belo Horizonte', 'Uberlândia', 'Contagem', 'Betim', 'Montes Claros'],
   ES: ['Vitória', 'Vila Velha', 'Cariacica', 'Serra'],
   RS: ['Porto Alegre', 'Caxias do Sul', 'Pelotas', 'Santa Maria'],
