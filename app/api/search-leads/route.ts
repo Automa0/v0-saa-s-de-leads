@@ -25,120 +25,128 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // Usar SERPER_API_KEY (que está funcionando)
-    const apiKey = process.env.SERPER_API_KEY?.trim()
+    // Usar GOOGLE_PLACES_API_KEY
+    const rawApiKey = process.env.GOOGLE_PLACES_API_KEY
+    const apiKey = rawApiKey?.trim()
+    
+    console.log('=== GOOGLE PLACES API DEBUG ===')
+    console.log('[v0] Env var name: GOOGLE_PLACES_API_KEY')
+    console.log('[v0] Raw value present:', !!rawApiKey)
+    console.log('[v0] After trim present:', !!apiKey)
+    console.log('[v0] Key length (raw):', rawApiKey?.length)
+    console.log('[v0] Key length (trimmed):', apiKey?.length)
+    console.log('[v0] First 5 chars:', apiKey?.substring(0, 5))
+    console.log('[v0] Last 5 chars:', apiKey?.substring(apiKey.length - 5))
+    console.log('[v0] Contains spaces:', /\s/.test(apiKey || ''))
+    console.log('[v0] Full key (first 50):', apiKey?.substring(0, 50))
     
     if (!apiKey) {
       return NextResponse.json({
         success: false,
-        error: 'SERPER_API_KEY não está configurada. Configure em Settings > Vars',
+        error: 'GOOGLE_PLACES_API_KEY não está configurada',
+        debug: {
+          env_var_exists: !!rawApiKey,
+          env_keys: Object.keys(process.env).filter(k => k.includes('GOOGLE') || k.includes('PLACES')),
+        }
       }, { status: 500 })
     }
 
-    console.log('[v0] Usando Serper API')
-    console.log('[v0] Query:', query.trim())
-
-    // Buscar via Serper Maps API
-    const searchQuery = `${query.trim()} Brasil`
+    const finalQuery = query.trim()
+    console.log('[v0] Search query:', finalQuery)
     
-    const page = pageToken ? parseInt(pageToken) : 1
-    
-    const mapsResponse = await fetch('https://google.serper.dev/maps', {
-      method: 'POST',
-      headers: {
-        'X-API-KEY': apiKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        q: searchQuery,
-        gl: 'br',
-        hl: 'pt-br',
-        page: page,
-      }),
+    // Construir URL com query string
+    const params = new URLSearchParams({
+      query: finalQuery,
+      region: 'br',
+      language: 'pt-BR',
+      key: apiKey,
     })
+    
+    const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?${params.toString()}`
+    console.log('[v0] Request URL:', url.replace(apiKey, 'API_KEY_HIDDEN'))
+    console.log('[v0] API Key in URL:', apiKey)
 
-    console.log('[v0] Serper Status:', mapsResponse.status)
+    const response = await fetch(url, { method: 'GET' })
+    const data = await response.json()
 
-    if (!mapsResponse.ok) {
-      const errorText = await mapsResponse.text()
-      console.error('[v0] Erro Serper:', errorText)
+    console.log('[v0] Google API Response Status:', data.status)
+    console.log('[v0] Results count:', data.results?.length || 0)
+    console.log('[v0] Error message:', data.error_message)
+    console.log('[v0] Full response:', JSON.stringify(data).substring(0, 200))
+
+    if (data.status !== 'OK' && data.status !== 'ZERO_RESULTS') {
+      console.error('=== ERRO NA API ===')
+      console.error('Status:', data.status)
+      console.error('Error:', data.error_message)
+      
       return NextResponse.json({
         success: false,
-        error: `Erro na API Serper: ${mapsResponse.status}`,
-        details: errorText,
+        error: `API Error: ${data.status} - ${data.error_message}`,
+        api_status: data.status,
+        api_error: data.error_message,
       }, { status: 500 })
     }
 
-    const mapsData = await mapsResponse.json()
-    const places = mapsData.places || []
-
-    console.log('[v0] Resultados encontrados:', places.length)
-
-    if (places.length === 0) {
+    const results = data.results || []
+    
+    if (results.length === 0) {
       return NextResponse.json({
         success: true,
-        message: 'Nenhuma empresa encontrada',
         count: 0,
         leads: [],
-        next_page_token: null,
+        message: `Nenhuma empresa encontrada (${data.status})`,
+        api_status: data.status,
       })
     }
 
-    // Filtrar apenas empresas com telefone brasileiro válido
-    const leadsValidos = places.filter((place: any) => {
-      if (!place.title?.trim()) return false
-      if (!place.phoneNumber?.trim()) return false
-      return isPhoneBrazilian(place.phoneNumber)
-    })
+    // Filtrar apenas com telefone
+    const leadsValidos = results
+      .filter((place: any) => place.formatted_phone_number && isPhoneBrazilian(place.formatted_phone_number))
+      .map((place: any) => ({
+        user_id: user.id,
+        nome_empresa: place.name,
+        telefone: place.formatted_phone_number,
+        cidade: place.formatted_address?.split(',').pop()?.trim() || 'Brasil',
+        termo_busca: finalQuery,
+        endereco: place.formatted_address || '',
+        created_at: new Date().toISOString(),
+      }))
 
-    console.log('[v0] Leads com telefone válido:', leadsValidos.length)
+    console.log('[v0] Leads with valid phone:', leadsValidos.length)
 
     if (leadsValidos.length === 0) {
       return NextResponse.json({
         success: true,
-        message: 'Nenhuma empresa com telefone brasileiro encontrada',
         count: 0,
         leads: [],
-        next_page_token: places.length > 0 ? String(page + 1) : null,
+        message: 'Nenhuma empresa com telefone brasileiro encontrada',
       })
     }
 
-    // Preparar leads para banco de dados
-    const leads = leadsValidos.map((place: any) => ({
-      user_id: user.id,
-      nome_empresa: place.title,
-      telefone: place.phoneNumber,
-      cidade: place.address || 'Brasil',
-      termo_busca: query.trim(),
-      endereco: place.address || '',
-      created_at: new Date().toISOString(),
-    }))
-
     // Salvar no banco
-    const { error } = await supabase.from('leads').insert(leads)
-
+    const { error } = await supabase.from('leads').insert(leadsValidos)
+    
     if (error) {
-      console.error('[v0] Erro ao salvar leads:', error)
-      if (!error.message.includes('duplicate')) {
-        throw error
-      }
+      console.error('[v0] Error saving leads:', error)
+      return NextResponse.json({
+        success: false,
+        error: 'Erro ao salvar leads: ' + error.message,
+      }, { status: 500 })
     }
-
-    console.log('[v0] Leads salvos:', leads.length)
 
     return NextResponse.json({
       success: true,
-      message: `${leads.length} empresas encontradas`,
-      count: leads.length,
-      leads: leads,
-      total: leads.length,
-      next_page_token: places.length >= 10 ? String(page + 1) : null,
+      count: leadsValidos.length,
+      leads: leadsValidos,
+      message: `${leadsValidos.length} empresas encontradas`,
+      next_page_token: data.next_page_token,
     })
+
   } catch (error) {
-    console.error('[v0] Erro na busca:', error)
+    console.error('[v0] Erro geral:', error)
     return NextResponse.json({
       success: false,
-      error: error instanceof Error ? error.message : 'Erro ao buscar leads',
+      error: error instanceof Error ? error.message : 'Erro desconhecido',
     }, { status: 500 })
   }
 }
