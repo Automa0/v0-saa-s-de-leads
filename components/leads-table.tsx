@@ -23,6 +23,14 @@ export function LeadsTable({ leads }: LeadsTableProps) {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const router = useRouter()
 
+  // Separar leads com e sem WhatsApp
+  const leadsComWhatsApp = leads.filter(
+    (lead) => lead.telefone && lead.telefone !== 'Não informado'
+  )
+  const leadsSemWhatsApp = leads.filter(
+    (lead) => !lead.telefone || lead.telefone === 'Não informado'
+  )
+
   const handleDelete = async (id: string) => {
     if (!confirm('Tem certeza que deseja remover este lead?')) return
 
@@ -61,12 +69,22 @@ export function LeadsTable({ leads }: LeadsTableProps) {
     )
   }
 
-  return (
-    <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-      {/* Mobile view */}
-      <div className="block sm:hidden">
-        <div className="divide-y divide-gray-200">
-          {leads.map((lead) => (
+  const renderLeadsSection = (sectionLeads: Lead[], title: string, isWhatsApp: boolean) => {
+    if (sectionLeads.length === 0) return null
+
+    return (
+      <div className="space-y-3 sm:space-y-4">
+        <div className="flex items-center gap-2">
+          {isWhatsApp && <div className="h-1 w-4 rounded-full bg-green-600"></div>}
+          <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
+          <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700">
+            {sectionLeads.length}
+          </span>
+        </div>
+
+        {/* Mobile view */}
+        <div className="block sm:hidden space-y-3 rounded-lg border border-gray-200 bg-white overflow-hidden">
+          {sectionLeads.map((lead) => (
             <div key={lead.id} className="space-y-3 border-b border-gray-200 p-4 last:border-b-0">
               <div>
                 <p className="text-xs font-semibold uppercase text-gray-500">Empresa</p>
@@ -84,27 +102,25 @@ export function LeadsTable({ leads }: LeadsTableProps) {
               </div>
               {lead.endereco && (
                 <div>
-                  <p className="text-xs font-semibold uppercase text-gray-500">Endereço</p>
+                  <p className="text-xs font-semibold uppercase text-gray-500">Descrição</p>
                   <p className="mt-1 text-sm text-gray-700 line-clamp-2">{lead.endereco}</p>
                 </div>
               )}
-              <div>
-                <p className="text-xs font-semibold uppercase text-gray-500">Termo de Busca</p>
-                <p className="mt-1 text-sm text-gray-700">{lead.termo_busca}</p>
-              </div>
               <div className="flex gap-2 pt-2">
-                <Button
-                  size="sm"
-                  className="flex-1 bg-green-600 hover:bg-green-700"
-                  onClick={() => handleWhatsApp(lead.telefone, lead.nome_empresa)}
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  <span className="ml-1">WhatsApp</span>
-                </Button>
+                {isWhatsApp && lead.telefone !== 'Não informado' && (
+                  <Button
+                    size="sm"
+                    className="flex-1 bg-green-600 hover:bg-green-700"
+                    onClick={() => handleWhatsApp(lead.telefone, lead.nome_empresa)}
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    <span className="ml-1">WhatsApp</span>
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="destructive"
-                  className="flex-1"
+                  className={isWhatsApp && lead.telefone !== 'Não informado' ? 'flex-1' : 'w-full'}
                   disabled={deletingId === lead.id}
                   onClick={() => handleDelete(lead.id)}
                 >
@@ -114,67 +130,72 @@ export function LeadsTable({ leads }: LeadsTableProps) {
             </div>
           ))}
         </div>
-      </div>
 
-      {/* Desktop view */}
-      <div className="hidden sm:block overflow-x-auto">
-        <table className="w-full">
-          <thead className="bg-gray-50">
-            <tr>
-              <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700">
-                Empresa
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700">
-                Telefone
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700">
-                Endereço
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700">
-                Cidade
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700">
-                Ações
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-200">
-            {leads.map((lead) => (
-              <tr key={lead.id} className="hover:bg-gray-50 transition-colors">
-                <td className="px-6 py-4 text-sm font-medium text-gray-900">
-                  {lead.nome_empresa}
-                </td>
-                <td className="px-6 py-4 text-sm text-gray-600">{lead.telefone}</td>
-                <td className="px-6 py-4 text-sm text-gray-600 max-w-xs truncate" title={lead.endereco}>
-                  {lead.endereco || 'N/A'}
-                </td>
-                <td className="px-6 py-4 text-sm text-gray-600">{lead.cidade}</td>
-                <td className="px-6 py-4">
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      className="bg-green-600 hover:bg-green-700"
-                      onClick={() => handleWhatsApp(lead.telefone, lead.nome_empresa)}
-                      title="Enviar via WhatsApp"
-                    >
-                      <MessageCircle className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={deletingId === lead.id}
-                      onClick={() => handleDelete(lead.id)}
-                      title="Remover lead"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </td>
+        {/* Desktop view */}
+        <div className="hidden sm:block overflow-hidden rounded-lg border border-gray-200 bg-white">
+          <table className="w-full">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700">
+                  Empresa
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700">
+                  Telefone
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700">
+                  Descrição
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700">
+                  Ações
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-gray-200">
+              {sectionLeads.map((lead) => (
+                <tr key={lead.id} className="hover:bg-gray-50 transition-colors">
+                  <td className="px-6 py-4 text-sm font-medium text-gray-900">
+                    {lead.nome_empresa}
+                  </td>
+                  <td className="px-6 py-4 text-sm text-gray-600">{lead.telefone}</td>
+                  <td className="px-6 py-4 text-sm text-gray-600 max-w-xs truncate" title={lead.endereco}>
+                    {lead.endereco || 'N/A'}
+                  </td>
+                  <td className="px-6 py-4">
+                    <div className="flex gap-2">
+                      {isWhatsApp && lead.telefone !== 'Não informado' && (
+                        <Button
+                          size="sm"
+                          className="bg-green-600 hover:bg-green-700"
+                          onClick={() => handleWhatsApp(lead.telefone, lead.nome_empresa)}
+                          title="Enviar via WhatsApp"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={deletingId === lead.id}
+                        onClick={() => handleDelete(lead.id)}
+                        title="Remover lead"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6 sm:space-y-8">
+      {renderLeadsSection(leadsComWhatsApp, 'Leads com WhatsApp', true)}
+      {renderLeadsSection(leadsSemWhatsApp, 'Outros Leads', false)}
     </div>
   )
 }

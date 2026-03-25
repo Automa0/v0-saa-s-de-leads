@@ -9,17 +9,17 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
-  const handleSearch = async (type: string, city: string) => {
+  const handleSearch = async (query: string) => {
     setError(null)
     setSuccess(null)
 
     try {
-      console.log('[v0] Iniciando busca:', { type, city })
+      console.log('[v0] Iniciando busca:', query)
 
       const response = await fetch('/api/search-leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, city }),
+        body: JSON.stringify({ query }),
       })
 
       const data = await response.json()
