@@ -14,45 +14,77 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // Mock data for demonstration
-    // In production, you'd connect to a real leads database
-    const mockLeads = [
-      {
-        nome_empresa: `${type} Premium - ${city}`,
-        telefone: '11999999999',
-        cidade: city,
-        termo_busca: type,
-      },
-      {
-        nome_empresa: `${type} Express - ${city}`,
-        telefone: '11988888888',
-        cidade: city,
-        termo_busca: type,
-      },
-      {
-        nome_empresa: `${type} Elite - ${city}`,
-        telefone: '11977777777',
-        cidade: city,
-        termo_busca: type,
-      },
-    ]
+    // Construir a query para Google Places API
+    const searchQuery = `${type} em ${city}`
 
-    // Insert leads into Supabase
-    const leadsToInsert = mockLeads.map((lead) => ({
-      ...lead,
-      user_id: user.id,
-    }))
+    console.log('[v0] Buscando na Google Places API:', searchQuery)
 
-    const { error } = await supabase.from('leads').insert(leadsToInsert)
+    // Chamar Google Places API
+    const placesResponse = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': process.env.GOOGLE_PLACES_API_KEY || '',
+        'X-Goog-FieldMask':
+          'places.displayName,places.formattedAddress,places.internationalPhoneNumber,places.id',
+      },
+      body: JSON.stringify({
+        textQuery: searchQuery,
+        maxResultCount: 10,
+      }),
+    })
 
-    if (error) {
-      console.error('Error inserting leads:', error)
-      return NextResponse.json({ error: 'Failed to insert leads' }, { status: 500 })
+    if (!placesResponse.ok) {
+      console.error('[v0] Erro Google Places:', placesResponse.status, placesResponse.statusText)
+      const errorText = await placesResponse.text()
+      console.error('[v0] Error details:', errorText)
+      throw new Error(`Google Places API error: ${placesResponse.statusText}`)
     }
 
-    return NextResponse.json({ success: true, count: leadsToInsert.length })
+    const placesData = await placesResponse.json()
+
+    console.log('[v0] Resultados Google Places:', placesData)
+
+    // Extrair e processar resultados
+    if (!placesData.places || placesData.places.length === 0) {
+      return NextResponse.json({ success: true, message: 'Nenhum resultado encontrado' })
+    }
+
+    // Salvar cada resultado como um lead
+    const leads = placesData.places.map((place: any) => ({
+      user_id: user.id,
+      nome_empresa: place.displayName?.text || 'N/A',
+      telefone: place.internationalPhoneNumber || 'N/A',
+      cidade: city,
+      termo_busca: type,
+      created_at: new Date().toISOString(),
+    }))
+
+    console.log('[v0] Leads para salvar:', leads.length)
+
+    // Inserir no Supabase
+    const { error } = await supabase.from('leads').insert(leads)
+
+    if (error) {
+      console.error('[v0] Erro ao salvar leads:', error)
+      throw error
+    }
+
+    console.log('[v0] Leads salvos com sucesso')
+
+    return NextResponse.json({
+      success: true,
+      message: `${leads.length} leads encontrados e salvos`,
+      count: leads.length,
+    })
   } catch (error) {
-    console.error('Error:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    console.error('[v0] Erro na busca:', error)
+    return NextResponse.json(
+      {
+        error: error instanceof Error ? error.message : 'Erro ao buscar leads',
+      },
+      { status: 500 }
+    )
   }
 }
+
