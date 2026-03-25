@@ -11,6 +11,7 @@ interface Lead {
   telefone: string
   cidade: string
   termo_busca: string
+  endereco?: string
   created_at: string
 }
 
@@ -81,6 +82,12 @@ export function LeadsTable({ leads }: LeadsTableProps) {
                   <p className="mt-1 text-sm text-gray-700">{lead.cidade}</p>
                 </div>
               </div>
+              {lead.endereco && (
+                <div>
+                  <p className="text-xs font-semibold uppercase text-gray-500">Endereço</p>
+                  <p className="mt-1 text-sm text-gray-700 line-clamp-2">{lead.endereco}</p>
+                </div>
+              )}
               <div>
                 <p className="text-xs font-semibold uppercase text-gray-500">Termo de Busca</p>
                 <p className="mt-1 text-sm text-gray-700">{lead.termo_busca}</p>
@@ -121,10 +128,10 @@ export function LeadsTable({ leads }: LeadsTableProps) {
                 Telefone
               </th>
               <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700">
-                Cidade
+                Endereço
               </th>
               <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700">
-                Termo de Busca
+                Cidade
               </th>
               <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700">
                 Ações
@@ -138,8 +145,10 @@ export function LeadsTable({ leads }: LeadsTableProps) {
                   {lead.nome_empresa}
                 </td>
                 <td className="px-6 py-4 text-sm text-gray-600">{lead.telefone}</td>
+                <td className="px-6 py-4 text-sm text-gray-600 max-w-xs truncate" title={lead.endereco}>
+                  {lead.endereco || 'N/A'}
+                </td>
                 <td className="px-6 py-4 text-sm text-gray-600">{lead.cidade}</td>
-                <td className="px-6 py-4 text-sm text-gray-600">{lead.termo_busca}</td>
                 <td className="px-6 py-4">
                   <div className="flex gap-2">
                     <Button
