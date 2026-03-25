@@ -1,74 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextRequest, NextResponse } from 'next/server'
 
-const BLACKLIST = [
-  'suporte',
-  'support',
-  'central de ajuda',
-  'help',
-  'tutorial',
-  'como usar',
-  'faq',
-  'api',
-  'facebook',
-  'meta',
-  'reclame aqui',
-  'política de privacidade',
-  'termos de serviço',
-  'privacidade',
-]
-
-const PHONE_REGEX = /(\(?\d{2}\)?\s?\d{4,5}-?\d{4})/
-
-function extrairTelefone(texto: string): string | null {
-  if (!texto) return null
-  const patterns = [
-    /(\(?\d{2}\)?\s?\d{4,5}-?\d{4})/, 
-    /(\+55\s?)?(\d{2})\s?\d{4,5}-?\d{4}/, 
-  ]
-
-  for (const pattern of patterns) {
-    const match = texto.match(pattern)
-    if (match) {
-      return match[1] || match[0]
-    }
-  }
-  return null
-}
-
-function filtrarResultados(resultados: any[]): any[] {
-  return resultados.filter((item) => {
-    const texto = ((item.title || '') + ' ' + (item.snippet || '')).toLowerCase()
-    return !BLACKLIST.some((palavra) => texto.includes(palavra))
-  })
-}
-
-function separarLeads(resultados: any[]): { comWhatsApp: any[]; semWhatsApp: any[] } {
-  const comWhatsApp = []
-  const semWhatsApp = []
-
-  resultados.forEach((item: any) => {
-    const texto = ((item.title || '') + ' ' + (item.snippet || '')).toLowerCase()
-    const temLink = item.link || ''
-
-    // Priorizar Instagram
-    if (temLink.includes('instagram.com')) {
-      comWhatsApp.push(item)
-    } else if (
-      texto.includes('whatsapp') ||
-      texto.includes('wa.me') ||
-      texto.includes('telefone') ||
-      PHONE_REGEX.test(texto)
-    ) {
-      comWhatsApp.push(item)
-    } else {
-      semWhatsApp.push(item)
-    }
-  })
-
-  return { comWhatsApp, semWhatsApp }
-}
-
 export async function POST(request: NextRequest) {
   try {
     const { query } = await request.json()
@@ -96,12 +28,13 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Query inteligente sem limitar nicho
-    const searchQuery = `${query.trim()} contato OR telefone OR whatsapp -suporte -help -ajuda -tutorial -como -api -faq`
+    // Query simples - sem adicionar whatsapp ou outras palavras
+    const searchQuery = query.trim()
 
-    console.log('[v0] Buscando na Serper API:', searchQuery)
+    console.log('[v0] Buscando no Google Maps:', searchQuery)
 
-    const serperResponse = await fetch('https://google.serper.dev/search', {
+    // Usar endpoint /maps do Serper para buscar empresas reais do Google Meu Negócio
+    const mapsResponse = await fetch('https://google.serper.dev/maps', {
       method: 'POST',
       headers: {
         'X-API-KEY': apiKey,
@@ -111,48 +44,67 @@ export async function POST(request: NextRequest) {
         q: searchQuery,
         gl: 'br',
         hl: 'pt',
-        num: 50, // Buscar até 50 resultados
       }),
     })
 
-    if (!serperResponse.ok) {
-      console.error('[v0] Erro Serper:', serperResponse.status)
-      throw new Error(`Serper API error: ${serperResponse.statusText}`)
+    if (!mapsResponse.ok) {
+      console.error('[v0] Erro Serper Maps:', mapsResponse.status)
+      throw new Error(`Serper Maps API error: ${mapsResponse.statusText}`)
     }
 
-    const serperData = await serperResponse.json()
-    let resultados = serperData.organic || []
+    const mapsData = await mapsResponse.json()
+    const lugares = mapsData.places || []
 
-    console.log('[v0] Resultados brutos:', resultados.length)
+    console.log('[v0] Resultados do Google Maps:', lugares.length)
 
-    // Aplicar filtro de lixo
-    resultados = filtrarResultados(resultados)
-    console.log('[v0] Resultados após filtro:', resultados.length)
-
-    if (resultados.length === 0) {
+    if (lugares.length === 0) {
       return NextResponse.json({
         success: true,
-        message: 'Nenhum resultado encontrado',
+        message: 'Nenhuma empresa encontrada',
         count: 0,
         leads: [],
       })
     }
 
-    // Separar leads com e sem WhatsApp/contato
-    const { comWhatsApp, semWhatsApp } = separarLeads(resultados)
+    // Filtrar - apenas ignorar itens sem nome
+    const lugaresValidos = lugares.filter((lugar: any) => lugar.title && lugar.title.trim())
 
-    // Criar leads da API (priorizar comWhatsApp, depois semWhatsApp)
-    const todosResultados = [...comWhatsApp, ...semWhatsApp]
+    console.log('[v0] Lugares válidos:', lugaresValidos.length)
 
-    const leads = todosResultados.slice(0, 50).map((result: any) => {
-      const telefone = extrairTelefone(result.snippet)
+    // Separar por telefone disponível
+    const comWhatsApp = []
+    const semWhatsApp = []
+
+    lugaresValidos.forEach((place: any) => {
+      if (place.phoneNumber) {
+        comWhatsApp.push(place)
+      } else {
+        semWhatsApp.push(place)
+      }
+    })
+
+    // Criar leads (priorizar com WhatsApp)
+    const todosLugares = [...comWhatsApp, ...semWhatsApp]
+
+    const leads = todosLugares.map((place: any) => {
+      let telefone = 'Não informado'
+      let categoria = ''
+
+      if (place.phoneNumber) {
+        telefone = place.phoneNumber
+      }
+
+      if (place.type) {
+        categoria = place.type
+      }
+
       return {
         user_id: user.id,
-        nome_empresa: result.title || 'Lead',
-        telefone: telefone || 'Não informado',
+        nome_empresa: place.title,
+        telefone: telefone,
         cidade: 'Brasil',
         termo_busca: query.trim(),
-        endereco: result.snippet || '',
+        endereco: place.address || categoria || '',
         created_at: new Date().toISOString(),
       }
     })
@@ -160,7 +112,7 @@ export async function POST(request: NextRequest) {
     if (leads.length === 0) {
       return NextResponse.json({
         success: true,
-        message: 'Nenhum lead válido encontrado',
+        message: 'Nenhum negócio encontrado',
         count: 0,
         leads: [],
       })
@@ -180,9 +132,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `${leads.length} leads encontrados e salvos`,
+      message: `${leads.length} empresas encontradas no Google Maps`,
       count: leads.length,
-      leads: leads.slice(0, 10), // Retornar primeiros 10 para exibição inicial
+      leads: leads.slice(0, 10),
       total: leads.length,
       stats: {
         comWhatsApp: comWhatsApp.length,
