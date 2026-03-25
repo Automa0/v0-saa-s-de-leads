@@ -2,7 +2,7 @@
 
 import { SearchCompanies } from '@/components/search-companies'
 import { useRouter } from 'next/navigation'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Spinner } from '@/components/ui/spinner'
 
 export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
@@ -10,23 +10,15 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
-  const [loadingCount, setLoadingCount] = useState(0)
+  const [currentQuery, setCurrentQuery] = useState('')
+  const [nextPageToken, setNextPageToken] = useState<string | null>(null)
 
   const handleSearch = async (query: string) => {
     setError(null)
     setSuccess(null)
     setIsLoading(true)
-    setLoadingCount(0)
-
-    const countInterval = setInterval(() => {
-      setLoadingCount((prev) => {
-        if (prev >= 50) {
-          clearInterval(countInterval)
-          return prev
-        }
-        return prev + Math.floor(Math.random() * 8) + 2
-      })
-    }, 300)
+    setCurrentQuery(query)
+    setNextPageToken(null)
 
     try {
       console.log('[v0] Iniciando busca:', query)
@@ -36,17 +28,6 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query }),
       })
-
-      clearInterval(countInterval)
-
-      const contentType = response.headers.get('content-type')
-      if (!contentType?.includes('application/json')) {
-        const text = await response.text()
-        console.error('[v0] Resposta não é JSON:', contentType, text.substring(0, 200))
-        setError('Erro de conexão com o servidor. Tente novamente.')
-        setIsLoading(false)
-        return
-      }
 
       const data = await response.json()
 
@@ -60,14 +41,11 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
       console.log('[v0] Resposta da API:', data)
 
       if (data.count > 0) {
-        setSuccess(
-          `${data.count} empresas encontradas! ${data.stats?.comContato || 0} com contato.`
-        )
+        setSuccess(`${data.count} empresas encontradas!`)
+        setNextPageToken(data.next_page_token)
       } else {
         setSuccess('Nenhuma empresa encontrada para essa busca.')
       }
-
-      setLoadingCount(data.count)
 
       setTimeout(() => {
         setIsLoading(false)
@@ -77,7 +55,34 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
       console.error('[v0] Erro na busca:', err)
       setError(err instanceof Error ? err.message : 'Erro desconhecido')
       setIsLoading(false)
-      clearInterval(countInterval)
+    }
+  }
+
+  const handleLoadMore = async () => {
+    if (!nextPageToken || !currentQuery) return
+
+    setIsLoading(true)
+    try {
+      const response = await fetch('/api/search-leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: currentQuery, pageToken: nextPageToken }),
+      })
+
+      const data = await response.json()
+
+      if (response.ok && data.count > 0) {
+        setSuccess(`${data.count} empresas adicionais encontradas!`)
+        setNextPageToken(data.next_page_token)
+        setTimeout(() => {
+          router.refresh()
+        }, 1500)
+      }
+
+      setIsLoading(false)
+    } catch (err) {
+      console.error('[v0] Erro ao carregar mais:', err)
+      setIsLoading(false)
     }
   }
 
@@ -88,16 +93,7 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
       {isLoading && (
         <div className="rounded-lg bg-blue-50 p-4 border border-blue-200 flex items-center gap-3">
           <Spinner className="h-4 w-4" />
-          <div className="flex-1">
-            <p className="text-sm text-blue-700 font-medium">
-              Carregando empresas brasileiras do Google Maps...
-            </p>
-            {loadingCount > 0 && (
-              <p className="text-xs text-blue-600 mt-1">
-                {loadingCount} empresa{loadingCount !== 1 ? 's' : ''} carregada{loadingCount !== 1 ? 's' : ''}...
-              </p>
-            )}
-          </div>
+          <p className="text-sm text-blue-700 font-medium">Buscando empresas no Google Maps...</p>
         </div>
       )}
 
@@ -112,6 +108,14 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
         <div className="rounded-lg bg-green-50 p-4 text-sm text-green-700 border border-green-200">
           <p className="font-semibold">Sucesso!</p>
           <p>{success}</p>
+          {nextPageToken && (
+            <button
+              onClick={handleLoadMore}
+              className="mt-3 text-green-700 underline hover:text-green-900 font-medium"
+            >
+              Carregar mais resultados
+            </button>
+          )}
         </div>
       )}
     </div>

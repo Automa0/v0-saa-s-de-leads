@@ -1,7 +1,7 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
-import { MessageCircle, Trash2, Phone } from 'lucide-react'
+import { MessageCircle, Trash2, Phone, RefreshCw, Checkbox } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
@@ -21,6 +21,8 @@ interface LeadsTableProps {
 
 export function LeadsTable({ leads }: LeadsTableProps) {
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [isRefreshing, setIsRefreshing] = useState(false)
   const router = useRouter()
 
   const handleDelete = async (id: string) => {
@@ -38,6 +40,47 @@ export function LeadsTable({ leads }: LeadsTableProps) {
     } finally {
       setDeletingId(null)
     }
+  }
+
+  const handleDeleteSelected = async () => {
+    if (selectedIds.size === 0) return
+    if (!confirm(`Tem certeza que deseja remover ${selectedIds.size} lead(s)?`)) return
+
+    try {
+      for (const id of Array.from(selectedIds)) {
+        await fetch(`/api/leads?id=${id}`, {
+          method: 'DELETE',
+        })
+      }
+      setSelectedIds(new Set())
+      router.refresh()
+    } catch (error) {
+      console.error('[v0] Erro ao deletar selecionados:', error)
+    }
+  }
+
+  const handleToggleSelect = (id: string) => {
+    const newSelected = new Set(selectedIds)
+    if (newSelected.has(id)) {
+      newSelected.delete(id)
+    } else {
+      newSelected.add(id)
+    }
+    setSelectedIds(newSelected)
+  }
+
+  const handleSelectAll = () => {
+    if (selectedIds.size === leads.length) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(leads.map((l) => l.id)))
+    }
+  }
+
+  const handleRefresh = () => {
+    setIsRefreshing(true)
+    router.refresh()
+    setTimeout(() => setIsRefreshing(false), 1000)
   }
 
   const handleWhatsApp = (telefone: string, nome_empresa: string) => {
@@ -60,41 +103,91 @@ export function LeadsTable({ leads }: LeadsTableProps) {
   }
 
   return (
-    <div className="space-y-2 rounded-lg border border-gray-200 bg-white overflow-hidden">
-      {/* Mostra lista tipo Google Maps: Nome + Telefone */}
-      {leads.map((lead) => (
-        <div
-          key={lead.id}
-          className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 hover:bg-gray-50 transition-colors last:border-b-0"
-        >
-          {/* Nome + Telefone (lado esquerdo) */}
-          <div className="flex-1 min-w-0">
-            <p className="font-medium text-gray-900 truncate">{lead.nome_empresa}</p>
-            <p className="text-sm text-gray-600 truncate">{lead.telefone}</p>
-          </div>
+    <div className="space-y-4">
+      {/* Toolbar */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <Checkbox
+              checked={selectedIds.size === leads.length}
+              onChange={handleSelectAll}
+              className="rounded"
+            />
+            <span className="text-sm text-gray-600">
+              {selectedIds.size > 0 ? `${selectedIds.size} selecionado(s)` : 'Selecionar tudo'}
+            </span>
+          </label>
+        </div>
 
-          {/* Botões (lado direito) */}
-          <div className="flex gap-2 flex-shrink-0">
-            <Button
-              size="sm"
-              className="bg-green-600 hover:bg-green-700"
-              onClick={() => handleWhatsApp(lead.telefone, lead.nome_empresa)}
-              title="Enviar via WhatsApp"
-            >
-              <MessageCircle className="h-4 w-4" />
-            </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleRefresh}
+            disabled={isRefreshing}
+            title="Atualizar lista"
+          >
+            <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+          </Button>
+
+          {selectedIds.size > 0 && (
             <Button
               size="sm"
               variant="destructive"
-              disabled={deletingId === lead.id}
-              onClick={() => handleDelete(lead.id)}
-              title="Remover lead"
+              onClick={handleDeleteSelected}
+              title="Apagar selecionados"
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-4 w-4 mr-1" />
+              Apagar ({selectedIds.size})
             </Button>
-          </div>
+          )}
         </div>
-      ))}
+      </div>
+
+      {/* Lista de Leads */}
+      <div className="space-y-2 rounded-lg border border-gray-200 bg-white overflow-hidden">
+        {leads.map((lead) => (
+          <div
+            key={lead.id}
+            className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 hover:bg-gray-50 transition-colors last:border-b-0"
+          >
+            {/* Checkbox */}
+            <input
+              type="checkbox"
+              checked={selectedIds.has(lead.id)}
+              onChange={() => handleToggleSelect(lead.id)}
+              className="rounded cursor-pointer"
+            />
+
+            {/* Nome + Telefone (lado esquerdo) */}
+            <div className="flex-1 min-w-0">
+              <p className="font-medium text-gray-900 truncate">{lead.nome_empresa}</p>
+              <p className="text-sm text-gray-600 truncate">{lead.telefone}</p>
+            </div>
+
+            {/* Botões (lado direito) */}
+            <div className="flex gap-2 flex-shrink-0">
+              <Button
+                size="sm"
+                className="bg-green-600 hover:bg-green-700"
+                onClick={() => handleWhatsApp(lead.telefone, lead.nome_empresa)}
+                title="Enviar via WhatsApp"
+              >
+                <MessageCircle className="h-4 w-4" />
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={deletingId === lead.id}
+                onClick={() => handleDelete(lead.id)}
+                title="Remover lead"
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
