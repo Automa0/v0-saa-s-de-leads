@@ -53,52 +53,48 @@ async function getPlaceDetails(placeId: string, apiKey: string): Promise<PlaceDe
 }
 
 async function searchPlaces(query: string, apiKey: string, pageToken?: string) {
-  try {
-    // Construir query string (GET, não POST)
-    const params = new URLSearchParams({
-      query: query,
-      region: 'br',
-      language: 'pt-BR',
-      key: apiKey,
-    })
+  // Construir query string (GET, não POST)
+  const params = new URLSearchParams({
+    query: query,
+    region: 'br',
+    language: 'pt-BR',
+    key: apiKey,
+  })
 
-    if (pageToken) {
-      params.append('pagetoken', pageToken)
-    }
+  if (pageToken) {
+    params.append('pagetoken', pageToken)
+  }
 
-    const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?${params.toString()}`
-    console.log('[v0] Query final enviada:', query)
-    console.log('[v0] URL:', url.replace(apiKey, 'API_KEY_HIDDEN'))
+  const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?${params.toString()}`
+  
+  console.log('=== GOOGLE PLACES API REQUEST ===')
+  console.log('Query:', query)
+  console.log('URL completa:', url)
+  console.log('API Key (primeiros 10 chars):', apiKey.substring(0, 10) + '...')
 
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    })
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  })
 
-    if (!response.ok) {
-      console.error('[v0] Erro na busca Google Places:', response.status)
-      return { results: [], next_page_token: null, status: 'ERROR' }
-    }
+  const data = await response.json()
+  
+  console.log('=== GOOGLE PLACES API RESPONSE ===')
+  console.log('HTTP Status:', response.status)
+  console.log('API Status:', data.status)
+  console.log('Error Message:', data.error_message || 'Nenhum')
+  console.log('Resultados:', data.results?.length || 0)
+  console.log('Response completa:', JSON.stringify(data, null, 2))
 
-    const data = await response.json()
-    console.log('[v0] Status da API:', data.status)
-    console.log('[v0] Resultados retornados:', data.results?.length || 0)
-    
-    // Se REQUEST_DENIED, logar o erro
-    if (data.status === 'REQUEST_DENIED') {
-      console.error('[v0] REQUEST_DENIED - Chave API inválida ou sem permissão. Error:', data.error_message)
-    }
-
-    return {
-      results: data.results || [],
-      next_page_token: data.next_page_token || null,
-      status: data.status,
-    }
-  } catch (error) {
-    console.error('[v0] Erro no searchPlaces:', error)
-    return { results: [], next_page_token: null, status: 'ERROR' }
+  // Retornar resposta completa para o frontend
+  return {
+    results: data.results || [],
+    next_page_token: data.next_page_token || null,
+    status: data.status,
+    error_message: data.error_message || null,
+    raw_response: data,
   }
 }
 
@@ -132,27 +128,47 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    console.log('[v0] Buscando: ', query)
+    console.log('=== INÍCIO DA BUSCA ===')
+    console.log('Query do usuário:', query)
+    console.log('Variável de ambiente usada: GOOGLE_PLACES_API_KEY')
+    console.log('API Key presente:', !!apiKey)
+    console.log('API Key comprimento:', apiKey.length)
+    console.log('API Key (primeiros 10 chars):', apiKey.substring(0, 10) + '...')
 
     // Query simples - sem adicionar "empresas brasil"
-    // O Google Places já entende a intenção
     const finalQuery = query.trim()
-    console.log('[v0] Query final:', finalQuery)
 
     // ETAPA 1: Fazer busca no Google Places
     const searchResult = await searchPlaces(finalQuery, apiKey, pageToken)
-    let { results, next_page_token, status } = searchResult
+    const { results, next_page_token, status, error_message, raw_response } = searchResult
 
-    console.log('[v0] Status da busca:', status)
-    console.log('[v0] Resultados encontrados:', results.length)
+    // TRANSPARÊNCIA TOTAL: Se status != OK, retornar erro explícito
+    if (status !== 'OK' && status !== 'ZERO_RESULTS') {
+      console.error('=== ERRO DA API GOOGLE ===')
+      console.error('Status:', status)
+      console.error('Error Message:', error_message)
+      
+      return NextResponse.json({
+        success: false,
+        error: `Erro da API: ${status} - ${error_message || 'Sem mensagem de erro'}`,
+        api_status: status,
+        api_error_message: error_message,
+        api_response: raw_response,
+        env_var_used: 'GOOGLE_PLACES_API_KEY',
+        api_key_present: !!apiKey,
+        api_key_length: apiKey.length,
+      }, { status: 500 })
+    }
 
-    if (results.length === 0) {
+    // ZERO_RESULTS é válido - busca funcionou mas não encontrou nada
+    if (status === 'ZERO_RESULTS' || results.length === 0) {
       return NextResponse.json({
         success: true,
-        message: 'Nenhuma empresa encontrada',
+        message: 'Nenhuma empresa encontrada (ZERO_RESULTS)',
         count: 0,
         leads: [],
         next_page_token: null,
+        api_status: status,
       })
     }
 

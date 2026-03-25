@@ -5,9 +5,18 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Spinner } from '@/components/ui/spinner'
 
+interface ApiErrorDetails {
+  api_status?: string
+  api_error_message?: string
+  env_var_used?: string
+  api_key_present?: boolean
+  api_key_length?: number
+}
+
 export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
   const router = useRouter()
   const [error, setError] = useState<string | null>(null)
+  const [errorDetails, setErrorDetails] = useState<ApiErrorDetails | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [currentQuery, setCurrentQuery] = useState('')
@@ -15,6 +24,7 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
 
   const handleSearch = async (query: string) => {
     setError(null)
+    setErrorDetails(null)
     setSuccess(null)
     setIsLoading(true)
     setCurrentQuery(query)
@@ -30,10 +40,21 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
       })
 
       const data = await response.json()
+      
+      console.log('=== RESPOSTA COMPLETA DA API ===')
+      console.log(JSON.stringify(data, null, 2))
 
-      if (!response.ok) {
+      // Se não for OK, mostrar erro detalhado
+      if (!response.ok || data.success === false) {
         console.error('[v0] Erro na resposta:', data)
         setError(data.error || 'Erro ao buscar empresas')
+        setErrorDetails({
+          api_status: data.api_status,
+          api_error_message: data.api_error_message,
+          env_var_used: data.env_var_used,
+          api_key_present: data.api_key_present,
+          api_key_length: data.api_key_length,
+        })
         setIsLoading(false)
         return
       }
@@ -44,7 +65,7 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
         setSuccess(`${data.count} empresas encontradas!`)
         setNextPageToken(data.next_page_token)
       } else {
-        setSuccess('Nenhuma empresa encontrada para essa busca.')
+        setSuccess(`Nenhuma empresa encontrada (API Status: ${data.api_status || 'OK'})`)
       }
 
       setTimeout(() => {
@@ -98,9 +119,23 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
       )}
 
       {error && !isLoading && (
-        <div className="rounded-lg bg-red-50 p-4 text-sm text-red-700 border border-red-200">
-          <p className="font-semibold">Erro:</p>
-          <p>{error}</p>
+        <div className="rounded-lg bg-red-50 p-4 text-sm text-red-700 border border-red-200 space-y-2">
+          <p className="font-semibold text-red-800">Erro da API Google Places:</p>
+          <p className="font-medium">{error}</p>
+          
+          {errorDetails && (
+            <div className="mt-3 p-3 bg-red-100 rounded text-xs font-mono space-y-1">
+              <p><strong>Status:</strong> {errorDetails.api_status || 'N/A'}</p>
+              <p><strong>Mensagem:</strong> {errorDetails.api_error_message || 'N/A'}</p>
+              <p><strong>Variável usada:</strong> {errorDetails.env_var_used || 'N/A'}</p>
+              <p><strong>Chave presente:</strong> {errorDetails.api_key_present ? 'Sim' : 'Não'}</p>
+              <p><strong>Comprimento da chave:</strong> {errorDetails.api_key_length || 0} caracteres</p>
+            </div>
+          )}
+          
+          <p className="text-xs mt-2 text-red-600">
+            Verifique se a chave GOOGLE_PLACES_API_KEY está correta em Settings &gt; Vars
+          </p>
         </div>
       )}
 
