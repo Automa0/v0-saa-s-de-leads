@@ -7,7 +7,10 @@ const FILTER_TERMS = [
   'suporte',
   'central de ajuda',
   'como falar',
-  'contato whatsapp',
+  '10 opções',
+  'melhor',
+  'lista',
+  'contato',
   'faq',
   'ajuda',
   'tutorial',
@@ -162,43 +165,37 @@ export async function POST(request: NextRequest) {
       return null
     }
 
-    const comContato: any[] = []
-    const semContato: any[] = []
+    // FILTRO CRÍTICO: Só aceitar leads que têm telefone válido
+    const leadsComTelefone = resultsFilterados
+      .map((result: any) => {
+        const telefone = extrairTelefone(result.snippet || '')
+        if (telefone && isPhoneBrazilian(telefone)) {
+          return {
+            ...result,
+            telefone: telefone,
+          }
+        }
+        return null
+      })
+      .filter((item: any) => item !== null)
 
-    resultsFilterados.forEach((result: any) => {
-      const telefone = extrairTelefone(result.snippet || '')
-      if (telefone && isPhoneBrazilian(telefone)) {
-        comContato.push({
-          ...result,
-          telefone: telefone,
-        })
-      } else {
-        semContato.push({
-          ...result,
-          telefone: null,
-        })
-      }
-    })
+    console.log('[v0] Leads com telefone válido:', leadsComTelefone.length)
 
-    console.log('[v0] Com contato:', comContato.length, '| Sem contato:', semContato.length)
-
-    // Priorizar resultados com contato
-    const todosResultados = [...comContato, ...semContato]
-
-    const leads = todosResultados.map((result: any) => ({
+    // RESULTADO FINAL: Apenas empresas com telefone válido
+    const leads = leadsComTelefone.map((result: any) => ({
       user_id: user.id,
       nome_empresa: result.title,
-      telefone: result.telefone || 'Não informado',
+      telefone: result.telefone,
       cidade: 'Brasil',
       termo_busca: query.trim(),
-      endereco: result.snippet || result.description || '',
+      endereco: result.snippet || '',
       created_at: new Date().toISOString(),
     }))
 
     if (leads.length === 0) {
       return NextResponse.json({
         success: true,
-        message: 'Nenhuma empresa encontrada',
+        message: 'Nenhuma empresa com telefone encontrada',
         count: 0,
         leads: [],
       })
@@ -217,14 +214,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `${leads.length} empresas encontradas`,
+      message: `${leads.length} empresas prontas para contato`,
       count: leads.length,
       leads: leads,
       total: leads.length,
-      stats: {
-        comContato: comContato.length,
-        semContato: semContato.length,
-      },
     })
   } catch (error) {
     console.error('[v0] Erro na busca:', error)
