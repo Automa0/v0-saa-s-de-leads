@@ -45,11 +45,14 @@ async function searchPlaces(query: string, apiKey: string, pageToken?: string) {
     const body: any = {
       query: query,
       region: 'br',
+      language: 'pt-BR',
     }
 
     if (pageToken) {
       body.pagetoken = pageToken
     }
+
+    console.log('[v0] Query final enviada:', query)
 
     const response = await fetch(
       'https://maps.googleapis.com/maps/api/place/textsearch/json',
@@ -67,18 +70,21 @@ async function searchPlaces(query: string, apiKey: string, pageToken?: string) {
 
     if (!response.ok) {
       console.error('[v0] Erro na busca Google Places:', response.status)
-      return { results: [], next_page_token: null }
+      return { results: [], next_page_token: null, status: 'ERROR' }
     }
 
     const data = await response.json()
+    console.log('[v0] Status da API:', data.status)
+    console.log('[v0] Resultados retornados:', data.results?.length || 0)
 
     return {
       results: data.results || [],
       next_page_token: data.next_page_token || null,
+      status: data.status,
     }
   } catch (error) {
     console.error('[v0] Erro no searchPlaces:', error)
-    return { results: [], next_page_token: null }
+    return { results: [], next_page_token: null, status: 'ERROR' }
   }
 }
 
@@ -114,11 +120,40 @@ export async function POST(request: NextRequest) {
 
     console.log('[v0] Buscando: ', query)
 
-    // ETAPA 1: Text Search
-    const searchResult = await searchPlaces(query, apiKey, pageToken)
-    const { results, next_page_token } = searchResult
+    // ETAPA 1: Melhorar a query automaticamente
+    let improvedQuery = query.trim()
+    
+    // Se a query não mencionar "empresas" ou "serviços", adicionar
+    if (!improvedQuery.toLowerCase().includes('empresa') && 
+        !improvedQuery.toLowerCase().includes('serviço') &&
+        !improvedQuery.toLowerCase().includes('loja') &&
+        !improvedQuery.toLowerCase().includes('service')) {
+      improvedQuery = `${improvedQuery} empresas brasil`
+    } else if (!improvedQuery.toLowerCase().includes('brasil')) {
+      improvedQuery = `${improvedQuery} brasil`
+    }
+    
+    console.log('[v0] Query original:', query.trim())
+    console.log('[v0] Query melhorada:', improvedQuery)
 
+    // ETAPA 2: Text Search
+    let searchResult = await searchPlaces(improvedQuery, apiKey, pageToken)
+    let { results, next_page_token, status } = searchResult
+
+    console.log('[v0] Status da busca:', status)
     console.log('[v0] Resultados encontrados:', results.length)
+
+    // ETAPA 3: Se ZERO_RESULTS, tentar novamente com "serviços"
+    if (status === 'ZERO_RESULTS' && !improvedQuery.includes('serviço')) {
+      console.log('[v0] ZERO_RESULTS detectado, refazendo busca com "serviços"')
+      improvedQuery = improvedQuery.replace('empresas', 'serviços')
+      searchResult = await searchPlaces(improvedQuery, apiKey, pageToken)
+      results = searchResult.results
+      next_page_token = searchResult.next_page_token
+      status = searchResult.status
+      console.log('[v0] Nova busca status:', status)
+      console.log('[v0] Novos resultados:', results.length)
+    }
 
     if (results.length === 0) {
       return NextResponse.json({
