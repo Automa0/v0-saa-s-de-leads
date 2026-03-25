@@ -7,6 +7,83 @@ function isPhoneBrazilian(phone: string): boolean {
   return numero.startsWith('55') || (numero.length >= 10 && numero.length <= 11)
 }
 
+// Mapear palavras-chave do usuário para categorias do Google Maps
+function obterCategoriasRelacionadas(query: string): string[] {
+  const queryLower = query.toLowerCase()
+  
+  // Mapeamento de intenções para categorias do Google Maps
+  const mapeamentos: { [key: string]: string[] } = {
+    // Eletrônica e Tecnologia
+    'celular|telefone|smartphone|iphone|android|reparo|conserto|assistência técnica|tech|eletrônico':
+      ['electronics repair', 'computer repair', 'phone repair', 'electronics', 'computer store', 'phone store'],
+    
+    // Loja de Roupas
+    'roupa|vestuário|moda|loja de roupas|jeans|camiseta|calça|saia|blusa':
+      ['clothing store', 'fashion store', 'apparel', 'textile', 'garment'],
+    
+    // Restaurante
+    'restaurante|comida|refeição|pizza|hambúrguer|sushi|bar|lanchonete|café':
+      ['restaurant', 'cafe', 'bar', 'food', 'pizza', 'burger'],
+    
+    // Cabeleireiro
+    'cabelo|cabeleir|salon|haircut|barber|corte':
+      ['hair salon', 'barber shop', 'beauty salon'],
+    
+    // Farmácia
+    'farmáci|medicamento|remédio|droga|botica':
+      ['pharmacy', 'drugstore'],
+    
+    // Supermercado
+    'supermerc|merceari|alimento|grocer':
+      ['supermarket', 'grocery store', 'market'],
+    
+    // Academia
+    'academia|ginásio|musculação|pilates|fitness|gym|personal|treino':
+      ['gym', 'fitness center', 'health club', 'personal trainer'],
+    
+    // Padaria
+    'padari|pão|bolo|doce|confeitari|pastel':
+      ['bakery', 'bread store', 'pastry shop'],
+    
+    // Mercado de Beleza
+    'beleza|cosmétic|maquiagem|nail|manicur|pedicur|tratament|spa':
+      ['beauty supply', 'cosmetics', 'spa', 'nail salon'],
+    
+    // Mecânica
+    'carro|mecânic|automovel|carro|moto|manutenção|reparo de carro':
+      ['car repair', 'auto repair', 'mechanic', 'auto body shop'],
+  }
+  
+  for (const [keywords, categories] of Object.entries(mapeamentos)) {
+    const keywordArray = keywords.split('|')
+    if (keywordArray.some(kw => queryLower.includes(kw))) {
+      return categories
+    }
+  }
+  
+  // Se não encontrar mapeamento específico, retornar array vazio para aceitar qualquer categoria
+  return []
+}
+
+// Verificar se a empresa tem categoria compatível com a busca
+function temCategoriaCompativel(place: any, queryCategories: string[]): boolean {
+  // Se não há categorias específicas mapeadas, aceitar qualquer empresa
+  if (queryCategories.length === 0) {
+    return true
+  }
+  
+  // Verificar se o lugar tem tipos/categorias
+  const types = place.type?.toLowerCase() || ''
+  const placeCategories = (place.types || [])
+    .map((t: string) => t.toLowerCase())
+    .join(' ')
+  
+  const textoCompleto = `${types} ${placeCategories}`.toLowerCase()
+  
+  // Verificar se alguma categoria esperada está presente
+  return queryCategories.some(cat => textoCompleto.includes(cat.toLowerCase()))
+}
+
 export async function POST(request: NextRequest) {
   try {
     const { query } = await request.json()
@@ -112,7 +189,11 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    // FILTRO CRÍTICO: Validar que CADA lugar tem name E phone
+    // Obter categorias relacionadas à query do usuário
+    const categoriasRelacionadas = obterCategoriasRelacionadas(query)
+    console.log('[v0] Categorias buscadas:', categoriasRelacionadas)
+
+    // FILTRO CRÍTICO: Validar que CADA lugar tem name, phone e categoria compatível
     const leadsValidos = allPlaces
       .filter((place: any) => {
         // Deve ter nome
@@ -130,6 +211,11 @@ export async function POST(request: NextRequest) {
           console.log('[v0] Descartado - telefone inválido:', place.title, place.phoneNumber)
           return false
         }
+        // IMPORTANTE: Verificar categoria (não filtrar por nome)
+        if (!temCategoriaCompativel(place, categoriasRelacionadas)) {
+          console.log('[v0] Descartado - categoria incompatível:', place.title, 'tipo:', place.type)
+          return false
+        }
         return true
       })
       .map((place: any) => ({
@@ -138,7 +224,7 @@ export async function POST(request: NextRequest) {
         address: place.address || '',
       }))
 
-    console.log('[v0] Leads válidos com name + phone:', leadsValidos.length)
+    console.log('[v0] Leads válidos com name + phone + categoria:', leadsValidos.length)
 
     if (leadsValidos.length === 0) {
       return NextResponse.json({
