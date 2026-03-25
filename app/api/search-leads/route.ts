@@ -65,23 +65,101 @@ function obterCategoriasRelacionadas(query: string): string[] {
   return []
 }
 
-// Verificar se a empresa tem categoria compatível com a busca
-function temCategoriaCompativel(place: any, queryCategories: string[]): boolean {
-  // Se não há categorias específicas mapeadas, aceitar qualquer empresa
-  if (queryCategories.length === 0) {
-    return true
+// Traduzir termos em português para inglês para melhorar busca
+function traduzirParaIngles(query: string): string {
+  const traducoes: { [key: string]: string } = {
+    'assistência técnica': 'technical support',
+    'conserto': 'repair',
+    'reparo': 'repair',
+    'celular': 'cell phone',
+    'telefone': 'phone',
+    'roupa': 'clothing',
+    'vestuário': 'apparel',
+    'moda': 'fashion',
+    'restaurante': 'restaurant',
+    'comida': 'food',
+    'pizza': 'pizza',
+    'hambúrguer': 'burger',
+    'sushi': 'sushi',
+    'lanchonete': 'snack bar',
+    'café': 'cafe',
+    'cabelo': 'hair',
+    'cabeleir': 'barber',
+    'cabeleira': 'salon',
+    'farmáci': 'pharmacy',
+    'medicamento': 'medicine',
+    'remédio': 'medicine',
+    'supermerc': 'supermarket',
+    'alimento': 'food',
+    'academia': 'gym',
+    'ginásio': 'gym',
+    'fitness': 'fitness',
+    'padari': 'bakery',
+    'pão': 'bread',
+    'bolo': 'cake',
+    'beleza': 'beauty',
+    'cosmétic': 'cosmetics',
+    'maquiagem': 'makeup',
+    'mecânic': 'mechanic',
+    'carro': 'car',
+    'automovel': 'car',
+    'moto': 'motorcycle',
   }
   
-  // Verificar se o lugar tem tipos/categorias
-  const types = place.type?.toLowerCase() || ''
-  const placeCategories = (place.types || [])
-    .map((t: string) => t.toLowerCase())
-    .join(' ')
+  let queryTraduzida = query.toLowerCase()
   
-  const textoCompleto = `${types} ${placeCategories}`.toLowerCase()
+  // Substituir termos em português por inglês
+  for (const [pt, en] of Object.entries(traducoes)) {
+    queryTraduzida = queryTraduzida.replace(new RegExp(pt, 'gi'), en)
+  }
   
-  // Verificar se alguma categoria esperada está presente
-  return queryCategories.some(cat => textoCompleto.includes(cat.toLowerCase()))
+  return queryTraduzida
+}
+
+// Fuzzy matching: verificar se palavras relacionadas estão presentes
+function temPalavrasRelacionadas(textoCompleto: string, palavrasChave: string[]): boolean {
+  const textoBusca = textoCompleto.toLowerCase()
+  
+  // Palavras-chave base para cada categoria
+  const gruposPalavras: { [key: string]: string[] } = {
+    repair: ['repair', 'conserto', 'reparo', 'manutenção', 'assistência', 'técnico'],
+    phone: ['phone', 'celular', 'móvel', 'smartphone', 'iphone', 'android'],
+    electronics: ['electronics', 'eletrônico', 'eletrônica', 'tech', 'tecnologia'],
+    clothing: ['clothing', 'fashion', 'roupa', 'vestuário', 'loja', 'modas'],
+    restaurant: ['restaurant', 'restaurante', 'food', 'comida', 'refeição', 'comer'],
+    cafe: ['cafe', 'café', 'coffee', 'bebidas'],
+    bar: ['bar', 'bebidas', 'drinks', 'lanchonete'],
+    hair: ['hair', 'salon', 'cabelo', 'cabeleir', 'corte', 'cabelereiro'],
+    pharmacy: ['pharmacy', 'farmáci', 'medicamento', 'remédio'],
+    supermarket: ['supermarket', 'market', 'mercearia', 'alimentos', 'grocer'],
+    gym: ['gym', 'fitness', 'academia', 'musculação', 'personal'],
+    bakery: ['bakery', 'padaria', 'pão', 'bolo', 'doce'],
+    beauty: ['beauty', 'spa', 'beleza', 'cosméti', 'manicur'],
+    mechanic: ['mechanic', 'mechânica', 'car', 'auto', 'carro', 'moto'],
+  }
+  
+  // Se houver palavras-chave específicas, verificar se alguma está presente
+  if (palavrasChave.length > 0) {
+    // Verificar cada palavra-chave
+    for (const keyword of palavrasChave) {
+      // Verificar correspondência exata
+      if (textoBusca.includes(keyword.toLowerCase())) {
+        return true
+      }
+      
+      // Verificar palavras relacionadas
+      for (const [grupo, palavras] of Object.entries(gruposPalavras)) {
+        if (palavras.some(p => keyword.toLowerCase().includes(p) || p.includes(keyword.toLowerCase()))) {
+          if (palavras.some(p => textoBusca.includes(p))) {
+            return true
+          }
+        }
+      }
+    }
+  }
+  
+  // Fallback: se não houver categorias específicas mapeadas, aceitar
+  return true
 }
 
 export async function POST(request: NextRequest) {
@@ -111,9 +189,12 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Montar query: adicionar "Brasil" no final
-    const searchQuery = `${query.trim()} Brasil`
-    console.log('[v0] Query de busca (Google Maps):', searchQuery)
+    // Montar query: traduzir para inglês + adicionar "Brasil"
+    const queryTraduzida = traduzirParaIngles(query.trim())
+    const searchQuery = `${queryTraduzida} Brazil`
+    console.log('[v0] Query original:', query.trim())
+    console.log('[v0] Query traduzida:', queryTraduzida)
+    console.log('[v0] Query de busca final:', searchQuery)
 
     let allPlaces = []
     let page = 1
@@ -191,31 +272,45 @@ export async function POST(request: NextRequest) {
 
     // Obter categorias relacionadas à query do usuário
     const categoriasRelacionadas = obterCategoriasRelacionadas(query)
-    console.log('[v0] Categorias buscadas:', categoriasRelacionadas)
+    console.log('[v0] Categorias mapeadas:', categoriasRelacionadas)
 
-    // FILTRO CRÍTICO: Validar que CADA lugar tem name, phone e categoria compatível
+    // FILTRO FLEXÍVEL: name + phone + categoria (com fallback)
     const leadsValidos = allPlaces
       .filter((place: any) => {
         // Deve ter nome
         if (!place.title?.trim()) {
-          console.log('[v0] Descartado - sem nome:', place)
           return false
         }
+        
         // Deve ter telefone
         if (!place.phoneNumber?.trim()) {
-          console.log('[v0] Descartado - sem telefone:', place.title)
           return false
         }
+        
         // Telefone deve ser válido (brasileiro)
         if (!isPhoneBrazilian(place.phoneNumber)) {
-          console.log('[v0] Descartado - telefone inválido:', place.title, place.phoneNumber)
           return false
         }
-        // IMPORTANTE: Verificar categoria (não filtrar por nome)
-        if (!temCategoriaCompativel(place, categoriasRelacionadas)) {
-          console.log('[v0] Descartado - categoria incompatível:', place.title, 'tipo:', place.type)
-          return false
+        
+        // IMPORTANTE: Verificar categoria com fuzzy matching
+        // Se a empresa tem tipo/categoria compatível, aceitar
+        const types = place.type?.toLowerCase() || ''
+        const placeCategories = (place.types || [])
+          .map((t: string) => t.toLowerCase())
+          .join(' ')
+        const textoCompleto = `${types} ${placeCategories} ${place.title.toLowerCase()}`
+        
+        // Se houver categorias mapeadas, usar fuzzy match
+        if (categoriasRelacionadas.length > 0) {
+          if (temPalavrasRelacionadas(textoCompleto, categoriasRelacionadas)) {
+            console.log('[v0] Aceito (categoria compatível):', place.title)
+            return true
+          }
         }
+        
+        // FALLBACK: Se não há categorias mapeadas OU não encontrou match
+        // aceitar se tiver nome + telefone válido (melhor trazer resultados do que retornar vazio)
+        console.log('[v0] Aceito (fallback name+phone):', place.title)
         return true
       })
       .map((place: any) => ({
@@ -224,7 +319,7 @@ export async function POST(request: NextRequest) {
         address: place.address || '',
       }))
 
-    console.log('[v0] Leads válidos com name + phone + categoria:', leadsValidos.length)
+    console.log('[v0] Leads válidos (após filtro flexível):', leadsValidos.length)
 
     if (leadsValidos.length === 0) {
       return NextResponse.json({
