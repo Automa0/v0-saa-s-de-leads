@@ -1,9 +1,9 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
-import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2 } from 'lucide-react'
+import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 
 interface Lead {
   id: string
@@ -27,6 +27,10 @@ export function LeadsTable({ leads }: LeadsTableProps) {
   const [sendStatus, setSendStatus] = useState<Record<string, 'success' | 'error'>>({})
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [customMessage, setCustomMessage] = useState('Olá! Vi seu contato e gostaria de apresentar nossos serviços. Podemos conversar?')
+  const [isAutoDispatching, setIsAutoDispatching] = useState(false)
+  const [autoDispatchStatus, setAutoDispatchStatus] = useState<string | null>(null)
+  const [autoDispatchProgress, setAutoDispatchProgress] = useState({ current: 0, total: 0 })
+  const abortAutoDispatchRef = useRef(false)
   const router = useRouter()
 
   const handleDelete = async (id: string) => {
@@ -138,13 +142,102 @@ export function LeadsTable({ leads }: LeadsTableProps) {
     }
   }
 
-  // Enviar mensagem para todos os selecionados
+  // Enviar mensagem para todos os selecionados (sem delay)
   const handleSendToSelected = async () => {
     if (selectedIds.size === 0) return
     const selectedLeads = leads.filter((l) => selectedIds.has(l.id))
     for (const lead of selectedLeads) {
       await handleSendWhatsApp(lead)
     }
+  }
+
+  // Função de delay
+  const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+  // Disparo automático com delay de 2 minutos entre cada envio
+  const handleAutoDispatch = async () => {
+    if (selectedIds.size === 0) {
+      setErrorMessage('Selecione pelo menos um lead para o disparo automático')
+      return
+    }
+
+    const selectedLeads = leads.filter((l) => selectedIds.has(l.id))
+    const total = selectedLeads.length
+    
+    if (!confirm(`Iniciar disparo automático para ${total} lead(s)?\n\nSerá enviada uma mensagem a cada 2 minutos.\nTempo total estimado: ${Math.ceil((total - 1) * 2)} minutos`)) {
+      return
+    }
+
+    setIsAutoDispatching(true)
+    setAutoDispatchProgress({ current: 0, total })
+    abortAutoDispatchRef.current = false
+
+    for (let i = 0; i < selectedLeads.length; i++) {
+      // Verificar se foi cancelado
+      if (abortAutoDispatchRef.current) {
+        console.log('[v0] Disparo automático cancelado pelo usuário')
+        setAutoDispatchStatus('Disparo cancelado')
+        break
+      }
+
+      const lead = selectedLeads[i]
+      const position = i + 1
+      
+      console.log(`[v0] Enviando para ${lead.nome_empresa} (${position}/${total})`)
+      setAutoDispatchStatus(`Enviando para ${lead.nome_empresa} (${position}/${total})`)
+      setAutoDispatchProgress({ current: position, total })
+
+      try {
+        const mensagem = customMessage.replace('{nome}', lead.nome_empresa)
+        
+        const response = await fetch('/api/send-whatsapp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            numero: lead.telefone,
+            mensagem,
+          }),
+        })
+
+        const data = await response.json()
+
+        if (response.ok && data.success) {
+          console.log(`[v0] Enviado com sucesso para ${lead.nome_empresa}`)
+          setSendStatus((prev) => ({ ...prev, [lead.id]: 'success' }))
+        } else {
+          console.error(`[v0] Erro ao enviar para ${lead.nome_empresa}:`, data.error)
+          setSendStatus((prev) => ({ ...prev, [lead.id]: 'error' }))
+        }
+      } catch (error) {
+        console.error(`[v0] Erro ao enviar para ${lead.nome_empresa}:`, error)
+        setSendStatus((prev) => ({ ...prev, [lead.id]: 'error' }))
+      }
+
+      // Aguardar 2 minutos antes do próximo envio (exceto no último)
+      if (i < selectedLeads.length - 1 && !abortAutoDispatchRef.current) {
+        const waitTime = 2 * 60 * 1000 // 2 minutos em ms
+        console.log(`[v0] Aguardando 2 minutos antes do próximo envio...`)
+        setAutoDispatchStatus(`Aguardando 2 min antes do próximo... (${position}/${total} enviados)`)
+        await delay(waitTime)
+      }
+    }
+
+    if (!abortAutoDispatchRef.current) {
+      console.log('[v0] Disparo automático concluído!')
+      setAutoDispatchStatus('Disparo concluído!')
+    }
+    
+    setTimeout(() => {
+      setIsAutoDispatching(false)
+      setAutoDispatchStatus(null)
+      setAutoDispatchProgress({ current: 0, total: 0 })
+    }, 3000)
+  }
+
+  // Cancelar disparo automático
+  const handleCancelAutoDispatch = () => {
+    abortAutoDispatchRef.current = true
+    setAutoDispatchStatus('Cancelando...')
   }
 
   if (leads.length === 0) {
