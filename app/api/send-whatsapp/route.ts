@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/utils/supabase/server'
+import { createClient } from '@/lib/supabase/server'
 
 const EVOLUTION_API_URL = process.env.EVOLUTION_API_URL || 'http://localhost:8083'
 const EVOLUTION_API_KEY = process.env.EVOLUTION_API_KEY || 'F4C2180C2787-4EA2-B915-59A306E68727'
