@@ -38,7 +38,10 @@ export function LeadsTable({ leads }: LeadsTableProps) {
     setDeletingId(id)
     try {
       const response = await fetch(`/api/leads?id=${id}`, { method: 'DELETE' })
-      if (response.ok) router.refresh()
+      if (response.ok) {
+        // Não chamar router.refresh() aqui, apenas atualizar o estado
+        setTimeout(() => window.location.reload(), 500)
+      }
     } finally {
       setDeletingId(null)
     }
@@ -52,7 +55,7 @@ export function LeadsTable({ leads }: LeadsTableProps) {
         await fetch(`/api/leads?id=${id}`, { method: 'DELETE' })
       }
       setSelectedIds(new Set())
-      router.refresh()
+      setTimeout(() => window.location.reload(), 500)
     } catch (error) {
       console.error('Erro ao deletar selecionados:', error)
     }
@@ -72,8 +75,7 @@ export function LeadsTable({ leads }: LeadsTableProps) {
 
   const handleRefresh = () => {
     setIsRefreshing(true)
-    router.refresh()
-    setTimeout(() => setIsRefreshing(false), 1000)
+    window.location.reload()
   }
 
   // Enviar via Evolution API (WhatsApp local)
@@ -151,13 +153,15 @@ export function LeadsTable({ leads }: LeadsTableProps) {
     }
   }
 
-  // Função de delay
-  const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-
-  // Disparo automático com delay de 2 minutos entre cada envio
+  // Disparo automático sequencial com delay de 2 minutos entre cada envio
   const handleAutoDispatch = async () => {
     if (selectedIds.size === 0) {
       setErrorMessage('Selecione pelo menos um lead para o disparo automático')
+      return
+    }
+
+    if (isAutoDispatching) {
+      setErrorMessage('Um disparo já está em andamento. Aguarde a conclusão.')
       return
     }
 
@@ -170,21 +174,14 @@ export function LeadsTable({ leads }: LeadsTableProps) {
 
     setIsAutoDispatching(true)
     setAutoDispatchProgress({ current: 0, total })
-    abortAutoDispatchRef.current = false
+    setErrorMessage(null)
 
     for (let i = 0; i < selectedLeads.length; i++) {
-      // Verificar se foi cancelado
-      if (abortAutoDispatchRef.current) {
-        console.log('[v0] Disparo automático cancelado pelo usuário')
-        setAutoDispatchStatus('Disparo cancelado')
-        break
-      }
-
       const lead = selectedLeads[i]
       const position = i + 1
       
-      console.log(`[v0] Enviando para ${lead.nome_empresa} (${position}/${total})`)
-      setAutoDispatchStatus(`Enviando para ${lead.nome_empresa} (${position}/${total})`)
+      console.log(`[v0] Enviando para ${lead.nome_empresa}... (${position}/${total})`)
+      setAutoDispatchStatus(`Enviando para ${lead.nome_empresa}...`)
       setAutoDispatchProgress({ current: position, total })
 
       try {
@@ -202,42 +199,38 @@ export function LeadsTable({ leads }: LeadsTableProps) {
         const data = await response.json()
 
         if (response.ok && data.success) {
-          console.log(`[v0] Enviado com sucesso para ${lead.nome_empresa}`)
+          console.log(`[v0] Mensagem enviada para ${lead.nome_empresa}`)
           setSendStatus((prev) => ({ ...prev, [lead.id]: 'success' }))
+          setAutoDispatchStatus(`Mensagem enviada para ${lead.nome_empresa}`)
         } else {
           console.error(`[v0] Erro ao enviar para ${lead.nome_empresa}:`, data.error)
           setSendStatus((prev) => ({ ...prev, [lead.id]: 'error' }))
+          setAutoDispatchStatus(`Erro ao enviar para ${lead.nome_empresa}`)
         }
       } catch (error) {
         console.error(`[v0] Erro ao enviar para ${lead.nome_empresa}:`, error)
         setSendStatus((prev) => ({ ...prev, [lead.id]: 'error' }))
+        setAutoDispatchStatus(`Erro ao enviar para ${lead.nome_empresa}`)
       }
 
       // Aguardar 2 minutos antes do próximo envio (exceto no último)
-      if (i < selectedLeads.length - 1 && !abortAutoDispatchRef.current) {
-        const waitTime = 2 * 60 * 1000 // 2 minutos em ms
+      if (i < selectedLeads.length - 1) {
         console.log(`[v0] Aguardando 2 minutos antes do próximo envio...`)
-        setAutoDispatchStatus(`Aguardando 2 min antes do próximo... (${position}/${total} enviados)`)
-        await delay(waitTime)
+        setAutoDispatchStatus(`Próximo envio em 2 minutos... (${position}/${total} enviados)`)
+        
+        // Aguardar 2 minutos (120000 ms)
+        await new Promise(resolve => setTimeout(resolve, 120000))
       }
     }
 
-    if (!abortAutoDispatchRef.current) {
-      console.log('[v0] Disparo automático concluído!')
-      setAutoDispatchStatus('Disparo concluído!')
-    }
+    console.log('[v0] Envio finalizado!')
+    setAutoDispatchStatus('Envio finalizado')
     
     setTimeout(() => {
       setIsAutoDispatching(false)
       setAutoDispatchStatus(null)
       setAutoDispatchProgress({ current: 0, total: 0 })
     }, 3000)
-  }
-
-  // Cancelar disparo automático
-  const handleCancelAutoDispatch = () => {
-    abortAutoDispatchRef.current = true
-    setAutoDispatchStatus('Cancelando...')
   }
 
   if (leads.length === 0) {
@@ -266,6 +259,29 @@ export function LeadsTable({ leads }: LeadsTableProps) {
           >
             &times;
           </button>
+        </div>
+      )}
+
+      {/* Status do disparo automático */}
+      {isAutoDispatching && autoDispatchStatus && (
+        <div className="rounded-lg bg-blue-50 border border-blue-200 p-4">
+          <div className="flex items-center gap-3">
+            <Loader2 className="h-5 w-5 text-blue-600 animate-spin flex-shrink-0" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-blue-900">{autoDispatchStatus}</p>
+              <p className="text-xs text-blue-700 mt-1">
+                Progresso: {autoDispatchProgress.current} de {autoDispatchProgress.total}
+              </p>
+              {autoDispatchProgress.total > 0 && (
+                <div className="w-full bg-blue-200 rounded-full h-2 mt-2">
+                  <div 
+                    className="bg-blue-600 h-2 rounded-full transition-all"
+                    style={{ width: `${(autoDispatchProgress.current / autoDispatchProgress.total) * 100}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -299,7 +315,7 @@ export function LeadsTable({ leads }: LeadsTableProps) {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <Button size="sm" variant="outline" onClick={handleRefresh} disabled={isRefreshing}>
+          <Button size="sm" variant="outline" onClick={handleRefresh} disabled={isRefreshing || isAutoDispatching}>
             <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
           </Button>
 
@@ -307,13 +323,24 @@ export function LeadsTable({ leads }: LeadsTableProps) {
             <>
               <Button
                 size="sm"
+                className="bg-blue-600 hover:bg-blue-700 text-white"
+                onClick={handleAutoDispatch}
+                disabled={isAutoDispatching}
+                title="Disparo automático com intervalo de 2 minutos"
+              >
+                <Zap className="h-4 w-4 mr-1" />
+                Disparo Automático
+              </Button>
+              <Button
+                size="sm"
                 className="bg-green-600 hover:bg-green-700 text-white"
                 onClick={handleSendToSelected}
+                disabled={isAutoDispatching}
               >
                 <MessageCircle className="h-4 w-4 mr-1" />
                 Enviar para {selectedIds.size}
               </Button>
-              <Button size="sm" variant="destructive" onClick={handleDeleteSelected}>
+              <Button size="sm" variant="destructive" onClick={handleDeleteSelected} disabled={isAutoDispatching}>
                 <Trash2 className="h-4 w-4 mr-1" />
                 Apagar ({selectedIds.size})
               </Button>
