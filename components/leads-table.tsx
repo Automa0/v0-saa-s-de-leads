@@ -74,11 +74,16 @@ export function LeadsTable({ leads }: LeadsTableProps) {
 
   // Enviar via Evolution API (WhatsApp local)
   const handleSendWhatsApp = async (lead: Lead) => {
+    console.log('[v0] Clicou no botão WhatsApp para:', lead.nome_empresa)
+    console.log('[v0] Telefone:', lead.telefone)
+    
     setSendingId(lead.id)
     setErrorMessage(null)
     
     try {
       const mensagem = customMessage.replace('{nome}', lead.nome_empresa)
+      console.log('[v0] Mensagem a enviar:', mensagem)
+      console.log('[v0] Iniciando fetch para /api/send-whatsapp...')
 
       const response = await fetch('/api/send-whatsapp', {
         method: 'POST',
@@ -89,15 +94,20 @@ export function LeadsTable({ leads }: LeadsTableProps) {
         }),
       })
 
+      console.log('[v0] Resposta recebida - Status:', response.status, response.statusText)
+      
       // Tentar ler o body da resposta
       let data: any = {}
       try {
         data = await response.json()
-      } catch {
+        console.log('[v0] Dados da resposta:', data)
+      } catch (parseError) {
+        console.error('[v0] Erro ao parsear JSON:', parseError)
         data = { error: `HTTP ${response.status}: ${response.statusText}` }
       }
 
       if (response.ok && data.success) {
+        console.log('[v0] Mensagem enviada com sucesso!')
         setSendStatus((prev) => ({ ...prev, [lead.id]: 'success' }))
         setTimeout(() => setSendStatus((prev) => { const n = {...prev}; delete n[lead.id]; return n }), 3000)
       } else {
