@@ -6,10 +6,10 @@ import { Button } from '@/components/ui/button'
 interface AiConfig {
   id: string
   user_id: string
-  ai_model: string
-  system_prompt: string
-  forbidden_words: string[]
-  humanized_delay: boolean
+  tipo_ia: string
+  prompt_personalizado: string
+  palavras_proibidas: string[]
+  ativo: boolean
   delay_min: number
   delay_max: number
   created_at: string
@@ -27,10 +27,10 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
   const [error, setError] = useState<string | null>(null)
 
   const [formData, setFormData] = useState({
-    ai_model: currentConfig?.ai_model || 'openai',
-    system_prompt: currentConfig?.system_prompt || 'Você é um especialista em vendas B2B.',
-    forbidden_words: currentConfig?.forbidden_words?.join(', ') || '',
-    humanized_delay: currentConfig?.humanized_delay ?? true,
+    tipo_ia: currentConfig?.tipo_ia || 'openai',
+    prompt_personalizado: currentConfig?.prompt_personalizado || 'Voce e um especialista em vendas B2B.',
+    palavras_proibidas: currentConfig?.palavras_proibidas?.join(', ') || '',
+    ativo: currentConfig?.ativo ?? true,
     delay_min: currentConfig?.delay_min || 1,
     delay_max: currentConfig?.delay_max || 5,
   })
@@ -47,7 +47,7 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
         body: JSON.stringify({
           user_id: userId,
           ...formData,
-          forbidden_words: formData.forbidden_words
+          palavras_proibidas: formData.palavras_proibidas
             .split(',')
             .map(w => w.trim())
             .filter(w => w.length > 0),
@@ -56,7 +56,7 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.error || 'Erro ao salvar configurações')
+        throw new Error(data.error || 'Erro ao salvar configuracoes')
       }
 
       setIsSaved(true)
@@ -84,7 +84,7 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
         </div>
       )}
 
-      {/* Card de configuração */}
+      {/* Card de configuracao */}
       <div className="bg-white rounded-lg border border-slate-200 p-6 shadow-sm space-y-6">
         {/* Modelo de IA */}
         <div>
@@ -92,30 +92,30 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
             Modelo de IA
           </label>
           <select
-            value={formData.ai_model}
-            onChange={(e) => setFormData({ ...formData, ai_model: e.target.value })}
+            value={formData.tipo_ia}
+            onChange={(e) => setFormData({ ...formData, tipo_ia: e.target.value })}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="openai">OpenAI (GPT-4o Mini)</option>
             <option value="claude">Claude (Anthropic)</option>
             <option value="groq">Groq</option>
           </select>
-          <p className="text-xs text-slate-500 mt-1">Selecione qual modelo de IA será usado para gerar respostas</p>
+          <p className="text-xs text-slate-500 mt-1">Selecione qual modelo de IA sera usado para gerar respostas</p>
         </div>
 
         {/* Prompt do Sistema */}
         <div>
           <label className="block text-sm font-semibold text-slate-900 mb-2">
-            Instrução para a IA
+            Instrucao para a IA
           </label>
           <textarea
-            value={formData.system_prompt}
-            onChange={(e) => setFormData({ ...formData, system_prompt: e.target.value })}
+            value={formData.prompt_personalizado}
+            onChange={(e) => setFormData({ ...formData, prompt_personalizado: e.target.value })}
             rows={4}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-            placeholder="Ex: Você é um especialista em vendas de software que responde rapidamente e profissionalmente..."
+            placeholder="Ex: Voce e um especialista em vendas de software que responde rapidamente e profissionalmente..."
           />
-          <p className="text-xs text-slate-500 mt-1">Este prompt será enviado à IA para orientar como ela responde</p>
+          <p className="text-xs text-slate-500 mt-1">Este prompt sera enviado a IA para orientar como ela responde</p>
         </div>
 
         {/* Palavras Proibidas */}
@@ -124,69 +124,70 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
             Palavras Proibidas
           </label>
           <textarea
-            value={formData.forbidden_words}
-            onChange={(e) => setFormData({ ...formData, forbidden_words: e.target.value })}
+            value={formData.palavras_proibidas}
+            onChange={(e) => setFormData({ ...formData, palavras_proibidas: e.target.value })}
             rows={2}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-            placeholder="Ex: spam, proibido, não responder"
+            placeholder="Ex: spam, proibido, nao responder"
           />
-          <p className="text-xs text-slate-500 mt-1">Separe as palavras por vírgula. A resposta será recusada se contiver estas palavras</p>
+          <p className="text-xs text-slate-500 mt-1">Separe as palavras por virgula. A resposta sera recusada se contiver estas palavras</p>
+        </div>
+
+        {/* Ativo */}
+        <div className="flex items-center gap-3">
+          <input
+            type="checkbox"
+            id="ativo"
+            checked={formData.ativo}
+            onChange={(e) => setFormData({ ...formData, ativo: e.target.checked })}
+            className="w-4 h-4 rounded cursor-pointer"
+          />
+          <label htmlFor="ativo" className="text-sm font-semibold text-slate-900 cursor-pointer">
+            Respostas Automaticas Ativadas
+          </label>
         </div>
 
         {/* Comportamento Humanizado */}
         <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 space-y-4">
-          <div className="flex items-center gap-3">
-            <input
-              type="checkbox"
-              id="humanized_delay"
-              checked={formData.humanized_delay}
-              onChange={(e) => setFormData({ ...formData, humanized_delay: e.target.checked })}
-              className="w-4 h-4 rounded cursor-pointer"
-            />
-            <label htmlFor="humanized_delay" className="text-sm font-semibold text-slate-900 cursor-pointer">
-              Ativar Delay Humanizado
-            </label>
+          <h4 className="font-semibold text-sm text-slate-900">Delay Humanizado</h4>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Delay Minimo (seg)
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="60"
+                value={formData.delay_min}
+                onChange={(e) => setFormData({ ...formData, delay_min: parseInt(e.target.value) || 0 })}
+                onBlur={(e) => { if (!e.target.value || parseInt(e.target.value) < 1) setFormData(f => ({ ...f, delay_min: 1 })) }}
+                className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Delay Maximo (seg)
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="60"
+                value={formData.delay_max}
+                onChange={(e) => setFormData({ ...formData, delay_max: parseInt(e.target.value) || 0 })}
+                onBlur={(e) => { if (!e.target.value || parseInt(e.target.value) < 1) setFormData(f => ({ ...f, delay_max: 5 })) }}
+                className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
           </div>
 
-          {formData.humanized_delay && (
-            <div className="grid grid-cols-2 gap-4 pl-7">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Delay Mínimo (seg)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="60"
-                  value={formData.delay_min}
-                  onChange={(e) => setFormData({ ...formData, delay_min: parseInt(e.target.value) })}
-                  className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Delay Máximo (seg)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="60"
-                  value={formData.delay_max}
-                  onChange={(e) => setFormData({ ...formData, delay_max: parseInt(e.target.value) })}
-                  className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-            </div>
-          )}
-
           <p className="text-xs text-slate-600">
-            {formData.humanized_delay
-              ? `Aguardará entre ${formData.delay_min} e ${formData.delay_max} segundos antes de responder, simulando comportamento humano`
-              : 'Responderá imediatamente (não recomendado)'}
+            Aguardara entre {formData.delay_min} e {formData.delay_max} segundos antes de responder, simulando comportamento humano
           </p>
         </div>
 
-        {/* Botão Salvar */}
+        {/* Botao Salvar */}
         <div className="pt-4 border-t border-slate-200">
           <Button
             onClick={handleSave}
@@ -194,19 +195,19 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
             className="w-full bg-blue-600 hover:bg-blue-700 text-white"
             size="lg"
           >
-            {isLoading ? 'Salvando...' : 'Salvar Configurações'}
+            {isLoading ? 'Salvando...' : 'Salvar Configuracoes'}
           </Button>
         </div>
       </div>
 
-      {/* Card de informações */}
+      {/* Card de informacoes */}
       <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
         <h3 className="font-semibold text-blue-900 text-sm mb-2">Como funciona</h3>
         <ul className="text-xs text-blue-800 space-y-1">
-          <li>• Estas configurações serão usadas quando uma mensagem chegar no webhook</li>
-          <li>• A IA gerará uma resposta baseada no prompt e no conteúdo da mensagem</li>
-          <li>• A resposta será validada contra as palavras proibidas antes de enviar</li>
-          <li>• Se ativado, haverá um delay humanizado antes de enviar a resposta</li>
+          <li>Estas configuracoes serao usadas quando uma mensagem chegar no webhook</li>
+          <li>A IA gerara uma resposta baseada no prompt e no conteudo da mensagem</li>
+          <li>A resposta sera validada contra as palavras proibidas antes de enviar</li>
+          <li>Havera um delay humanizado antes de enviar a resposta</li>
         </ul>
       </div>
     </div>
