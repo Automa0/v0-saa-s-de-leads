@@ -2,7 +2,6 @@
 
 import { Button } from '@/components/ui/button'
 import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { useState, useRef } from 'react'
 
 interface Lead {
@@ -29,9 +28,21 @@ export function LeadsTable({ leads }: LeadsTableProps) {
   const [customMessage, setCustomMessage] = useState('Olá! Vi seu contato e gostaria de apresentar nossos serviços. Podemos conversar?')
   const [isAutoDispatching, setIsAutoDispatching] = useState(false)
   const [autoDispatchStatus, setAutoDispatchStatus] = useState<string | null>(null)
-  const [autoDispatchProgress, setAutoDispatchProgress] = useState({ current: 0, total: 0 })
+  const [autoDispatchProgress, setAutoDispatchProgress] = useState({ current: 0, total: 0, blockCurrent: 0, blockTotal: 0 })
   const abortAutoDispatchRef = useRef(false)
-  const router = useRouter()
+  
+  // Configurações do disparo humanizado
+  const [showConfig, setShowConfig] = useState(false)
+  const [config, setConfig] = useState({
+    blockSize: 10,
+    delayMin: 60,
+    delayMax: 240,
+    pauseBlockMin: 2400, // 40 minutos em segundos
+    pauseBlockMax: 4200, // 70 minutos em segundos
+    stopTime: '19:00',
+  })
+
+  // Remove router reference completely
 
   const handleDelete = async (id: string) => {
     if (!confirm('Tem certeza que deseja remover este lead?')) return
@@ -153,7 +164,22 @@ export function LeadsTable({ leads }: LeadsTableProps) {
     }
   }
 
-  // Disparo automático sequencial com delay de 2 minutos entre cada envio
+  // Função de sleep com tempo aleatório
+  const randomDelay = (min: number, max: number) => {
+    return Math.random() * (max - min) + min
+  }
+
+  const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+  // Verificar se passou da hora limite
+  const shouldStop = (): boolean => {
+    const now = new Date()
+    const [stopHour, stopMin] = config.stopTime.split(':').map(Number)
+    const stopDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), stopHour, stopMin)
+    return now >= stopDate
+  }
+
+  // Disparo automático com comportamento humanizado
   const handleAutoDispatch = async () => {
     if (selectedIds.size === 0) {
       setErrorMessage('Selecione pelo menos um lead para o disparo automático')
@@ -161,76 +187,115 @@ export function LeadsTable({ leads }: LeadsTableProps) {
     }
 
     if (isAutoDispatching) {
-      setErrorMessage('Um disparo já está em andamento. Aguarde a conclusão.')
+      setErrorMessage('Um disparo já está em andamento.')
       return
     }
 
     const selectedLeads = leads.filter((l) => selectedIds.has(l.id))
     const total = selectedLeads.length
+    const blocks = Math.ceil(total / config.blockSize)
     
-    if (!confirm(`Iniciar disparo automático para ${total} lead(s)?\n\nSerá enviada uma mensagem a cada 2 minutos.\nTempo total estimado: ${Math.ceil((total - 1) * 2)} minutos`)) {
+    if (!confirm(`Iniciar disparo humanizado para ${total} lead(s)?\n\nConfiguração:\n- Bloco: ${config.blockSize} leads\n- Delay: ${config.delayMin}s a ${config.delayMax}s entre mensagens\n- Pausa entre blocos: ${Math.round(config.pauseBlockMin/60)}min a ${Math.round(config.pauseBlockMax/60)}min\n- Parar às: ${config.stopTime}\n\nTotal de blocos: ${blocks}`)) {
       return
     }
 
     setIsAutoDispatching(true)
-    setAutoDispatchProgress({ current: 0, total })
+    setAutoDispatchProgress({ current: 0, total, blockCurrent: 0, blockTotal: blocks })
     setErrorMessage(null)
+    abortAutoDispatchRef.current = false
 
-    for (let i = 0; i < selectedLeads.length; i++) {
-      const lead = selectedLeads[i]
-      const position = i + 1
-      
-      console.log(`[v0] Enviando para ${lead.nome_empresa}... (${position}/${total})`)
-      setAutoDispatchStatus(`Enviando para ${lead.nome_empresa}...`)
-      setAutoDispatchProgress({ current: position, total })
-
-      try {
-        const mensagem = customMessage.replace('{nome}', lead.nome_empresa)
-        
-        const response = await fetch('/api/send-whatsapp', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            numero: lead.telefone,
-            mensagem,
-          }),
-        })
-
-        const data = await response.json()
-
-        if (response.ok && data.success) {
-          console.log(`[v0] Mensagem enviada para ${lead.nome_empresa}`)
-          setSendStatus((prev) => ({ ...prev, [lead.id]: 'success' }))
-          setAutoDispatchStatus(`Mensagem enviada para ${lead.nome_empresa}`)
-        } else {
-          console.error(`[v0] Erro ao enviar para ${lead.nome_empresa}:`, data.error)
-          setSendStatus((prev) => ({ ...prev, [lead.id]: 'error' }))
-          setAutoDispatchStatus(`Erro ao enviar para ${lead.nome_empresa}`)
-        }
-      } catch (error) {
-        console.error(`[v0] Erro ao enviar para ${lead.nome_empresa}:`, error)
-        setSendStatus((prev) => ({ ...prev, [lead.id]: 'error' }))
-        setAutoDispatchStatus(`Erro ao enviar para ${lead.nome_empresa}`)
+    for (let blockIdx = 0; blockIdx < blocks; blockIdx++) {
+      if (abortAutoDispatchRef.current) {
+        console.log('[v0] Disparo cancelado pelo usuário')
+        setAutoDispatchStatus('Disparo cancelado')
+        break
       }
 
-      // Aguardar 2 minutos antes do próximo envio (exceto no último)
-      if (i < selectedLeads.length - 1) {
-        console.log(`[v0] Aguardando 2 minutos antes do próximo envio...`)
-        setAutoDispatchStatus(`Próximo envio em 2 minutos... (${position}/${total} enviados)`)
-        
-        // Aguardar 2 minutos (120000 ms)
-        await new Promise(resolve => setTimeout(resolve, 120000))
+      if (shouldStop()) {
+        console.log('[v0] Horário limite atingido - parando disparo')
+        setAutoDispatchStatus('Horário limite atingido - disparo interrompido')
+        break
+      }
+
+      const blockStart = blockIdx * config.blockSize
+      const blockEnd = Math.min(blockStart + config.blockSize, total)
+      const blockLeads = selectedLeads.slice(blockStart, blockEnd)
+      const blockNum = blockIdx + 1
+
+      console.log(`[v0] Iniciando bloco ${blockNum}/${blocks} (${blockLeads.length} leads)`)
+      setAutoDispatchProgress({ current: blockStart, total, blockCurrent: blockNum, blockTotal: blocks })
+
+      // Enviar cada lead do bloco com delay aleatório
+      for (let i = 0; i < blockLeads.length; i++) {
+        if (abortAutoDispatchRef.current) break
+        if (shouldStop()) break
+
+        const lead = blockLeads[i]
+        const position = blockStart + i + 1
+
+        try {
+          const mensagem = customMessage.replace('{nome}', lead.nome_empresa)
+          
+          console.log(`[v0] Enviando para ${lead.nome_empresa} (${position}/${total})`)
+          setAutoDispatchStatus(`Enviando para ${lead.nome_empresa} (${position}/${total}) - Bloco ${blockNum}/${blocks}`)
+          setAutoDispatchProgress({ current: position, total, blockCurrent: blockNum, blockTotal: blocks })
+
+          const response = await fetch('/api/send-whatsapp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              numero: lead.telefone,
+              mensagem,
+            }),
+          })
+
+          const data = await response.json()
+
+          if (response.ok && data.success) {
+            console.log(`[v0] Enviado com sucesso para ${lead.nome_empresa}`)
+            setSendStatus((prev) => ({ ...prev, [lead.id]: 'success' }))
+          } else {
+            console.error(`[v0] Erro ao enviar para ${lead.nome_empresa}:`, data.error)
+            setSendStatus((prev) => ({ ...prev, [lead.id]: 'error' }))
+          }
+        } catch (error) {
+          console.error(`[v0] Erro ao enviar para ${lead.nome_empresa}:`, error)
+          setSendStatus((prev) => ({ ...prev, [lead.id]: 'error' }))
+        }
+
+        // Delay aleatório entre mensagens (exceto na última do bloco)
+        if (i < blockLeads.length - 1) {
+          const delayMs = randomDelay(config.delayMin * 1000, config.delayMax * 1000)
+          const delaySec = Math.round(delayMs / 1000)
+          console.log(`[v0] Aguardando ${delaySec}s antes do próximo envio...`)
+          setAutoDispatchStatus(`Aguardando ${delaySec}s antes do próximo... (${position}/${total})`)
+          await sleep(delayMs)
+        }
+      }
+
+      // Pausa longa entre blocos (exceto no último bloco)
+      if (blockIdx < blocks - 1 && !abortAutoDispatchRef.current && !shouldStop()) {
+        const pauseMs = randomDelay(config.pauseBlockMin * 1000, config.pauseBlockMax * 1000)
+        const pauseMin = Math.round(pauseMs / 60000)
+        console.log(`[v0] Pausa entre blocos: ${pauseMin} minutos`)
+        setAutoDispatchStatus(`Pausa longa de ${pauseMin} minutos antes do próximo bloco...`)
+        await sleep(pauseMs)
       }
     }
 
-    console.log('[v0] Envio finalizado!')
-    setAutoDispatchStatus('Envio finalizado')
+    console.log('[v0] Disparo humanizado concluído!')
+    setAutoDispatchStatus('Disparo finalizado com sucesso!')
     
     setTimeout(() => {
       setIsAutoDispatching(false)
       setAutoDispatchStatus(null)
-      setAutoDispatchProgress({ current: 0, total: 0 })
+      setAutoDispatchProgress({ current: 0, total: 0, blockCurrent: 0, blockTotal: 0 })
     }, 3000)
+  }
+
+  const handleCancelAutoDispatch = () => {
+    abortAutoDispatchRef.current = true
+    setAutoDispatchStatus('Parando disparo...')
   }
 
   if (leads.length === 0) {
@@ -269,9 +334,14 @@ export function LeadsTable({ leads }: LeadsTableProps) {
             <Loader2 className="h-5 w-5 text-blue-600 animate-spin flex-shrink-0" />
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-blue-900">{autoDispatchStatus}</p>
-              <p className="text-xs text-blue-700 mt-1">
-                Progresso: {autoDispatchProgress.current} de {autoDispatchProgress.total}
-              </p>
+              <div className="mt-3 space-y-2 text-xs text-blue-700">
+                <p>
+                  Progresso total: <strong>{autoDispatchProgress.current}/{autoDispatchProgress.total}</strong>
+                </p>
+                <p>
+                  Bloco: <strong>{autoDispatchProgress.blockCurrent}/{autoDispatchProgress.blockTotal}</strong>
+                </p>
+              </div>
               {autoDispatchProgress.total > 0 && (
                 <div className="w-full bg-blue-200 rounded-full h-2 mt-2">
                   <div 
@@ -280,8 +350,102 @@ export function LeadsTable({ leads }: LeadsTableProps) {
                   />
                 </div>
               )}
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={handleCancelAutoDispatch}
+                className="mt-3 w-full"
+              >
+                Parar Disparo
+              </Button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Painel de configurações do disparo humanizado */}
+      {showConfig && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 space-y-4">
+          <h3 className="font-bold text-sm text-blue-900">Configurações do Disparo Humanizado</h3>
+          
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-blue-900">Tamanho do Bloco</label>
+              <input
+                type="number"
+                min="1"
+                max="50"
+                value={config.blockSize}
+                onChange={(e) => setConfig({ ...config, blockSize: parseInt(e.target.value) || 10 })}
+                className="w-full mt-1 px-2 py-1 border border-blue-300 rounded text-sm"
+              />
+            </div>
+            
+            <div>
+              <label className="text-xs font-semibold text-blue-900">Delay Mín (seg)</label>
+              <input
+                type="number"
+                min="10"
+                max="600"
+                value={config.delayMin}
+                onChange={(e) => setConfig({ ...config, delayMin: parseInt(e.target.value) || 60 })}
+                className="w-full mt-1 px-2 py-1 border border-blue-300 rounded text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-blue-900">Delay Máx (seg)</label>
+              <input
+                type="number"
+                min="10"
+                max="600"
+                value={config.delayMax}
+                onChange={(e) => setConfig({ ...config, delayMax: parseInt(e.target.value) || 240 })}
+                className="w-full mt-1 px-2 py-1 border border-blue-300 rounded text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-blue-900">Horário de Parada</label>
+              <input
+                type="time"
+                value={config.stopTime}
+                onChange={(e) => setConfig({ ...config, stopTime: e.target.value })}
+                className="w-full mt-1 px-2 py-1 border border-blue-300 rounded text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-blue-900">Pausa Mín (min)</label>
+              <input
+                type="number"
+                min="1"
+                max="120"
+                value={Math.round(config.pauseBlockMin / 60)}
+                onChange={(e) => setConfig({ ...config, pauseBlockMin: parseInt(e.target.value) * 60 || 2400 })}
+                className="w-full mt-1 px-2 py-1 border border-blue-300 rounded text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-blue-900">Pausa Máx (min)</label>
+              <input
+                type="number"
+                min="1"
+                max="120"
+                value={Math.round(config.pauseBlockMax / 60)}
+                onChange={(e) => setConfig({ ...config, pauseBlockMax: parseInt(e.target.value) * 60 || 4200 })}
+                className="w-full mt-1 px-2 py-1 border border-blue-300 rounded text-sm"
+              />
+            </div>
+          </div>
+
+          <button
+            onClick={() => setShowConfig(false)}
+            className="w-full px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded"
+          >
+            Fechar Configurações
+          </button>
         </div>
       )}
 
@@ -323,13 +487,22 @@ export function LeadsTable({ leads }: LeadsTableProps) {
             <>
               <Button
                 size="sm"
+                className="bg-purple-600 hover:bg-purple-700 text-white"
+                onClick={() => setShowConfig(!showConfig)}
+                disabled={isAutoDispatching}
+                title="Configurar disparo humanizado"
+              >
+                ⚙️ Config
+              </Button>
+              <Button
+                size="sm"
                 className="bg-blue-600 hover:bg-blue-700 text-white"
                 onClick={handleAutoDispatch}
                 disabled={isAutoDispatching}
-                title="Disparo automático com intervalo de 2 minutos"
+                title="Disparo automático com comportamento humanizado"
               >
                 <Zap className="h-4 w-4 mr-1" />
-                Disparo Automático
+                Disparo Humanizado
               </Button>
               <Button
                 size="sm"
