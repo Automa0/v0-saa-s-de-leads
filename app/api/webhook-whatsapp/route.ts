@@ -1,7 +1,8 @@
-import { NextRequest } from 'next/server'
-
-export async function POST(req: NextRequest) {
+export async function POST(req: Request) {
   const body = await req.json()
-  console.log("Webhook recebido:", JSON.stringify(body, null, 2))
-  return Response.json({ success: true })
+  return Response.json({
+    success: true,
+    received: true,
+    body
+  })
 }
