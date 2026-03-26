@@ -2,8 +2,9 @@ import { createClient } from '@/lib/supabase/server'
 import { LeadsTable } from '@/components/leads-table'
 import { SearchCompaniesClient } from '@/components/search-companies-client'
 import { Button } from '@/components/ui/button'
-import { LogOut } from 'lucide-react'
+import { LogOut, Settings } from 'lucide-react'
 import { redirect } from 'next/navigation'
+import Link from 'next/link'
 
 export const metadata = {
   title: 'LeadHub - Dashboard',
@@ -59,13 +60,22 @@ export default async function DashboardPage() {
           </div>
           <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center sm:gap-4">
             <span className="truncate text-xs text-gray-600 sm:text-sm">{user.email}</span>
-            <form action={signOut}>
-              <Button variant="outline" size="sm" className="text-xs sm:text-sm">
-                <LogOut className="mr-1 h-3 w-3 sm:mr-2 sm:h-4 sm:w-4" />
-                <span className="hidden sm:inline">Sair</span>
-                <span className="sm:hidden">Sair</span>
-              </Button>
-            </form>
+            <div className="flex items-center gap-2">
+              <Link href="/ai-config">
+                <Button variant="outline" size="sm" className="text-xs sm:text-sm">
+                  <Settings className="mr-1 h-3 w-3 sm:mr-2 sm:h-4 sm:w-4" />
+                  <span className="hidden sm:inline">Configurar IA</span>
+                  <span className="sm:hidden">IA</span>
+                </Button>
+              </Link>
+              <form action={signOut}>
+                <Button variant="outline" size="sm" className="text-xs sm:text-sm">
+                  <LogOut className="mr-1 h-3 w-3 sm:mr-2 sm:h-4 sm:w-4" />
+                  <span className="hidden sm:inline">Sair</span>
+                  <span className="sm:hidden">Sair</span>
+                </Button>
+              </form>
+            </div>
           </div>
         </div>
       </header>
