@@ -25,6 +25,7 @@ export function LeadsTable({ leads }: LeadsTableProps) {
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [sendingId, setSendingId] = useState<string | null>(null)
   const [sendStatus, setSendStatus] = useState<Record<string, 'success' | 'error'>>({})
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [customMessage, setCustomMessage] = useState('Olá! Vi seu contato e gostaria de apresentar nossos serviços. Podemos conversar?')
   const router = useRouter()
 
@@ -49,7 +50,7 @@ export function LeadsTable({ leads }: LeadsTableProps) {
       setSelectedIds(new Set())
       router.refresh()
     } catch (error) {
-      console.error('[v0] Erro ao deletar selecionados:', error)
+      console.error('Erro ao deletar selecionados:', error)
     }
   }
 
@@ -74,6 +75,8 @@ export function LeadsTable({ leads }: LeadsTableProps) {
   // Enviar via Evolution API (WhatsApp local)
   const handleSendWhatsApp = async (lead: Lead) => {
     setSendingId(lead.id)
+    setErrorMessage(null)
+    
     try {
       const mensagem = customMessage.replace('{nome}', lead.nome_empresa)
 
@@ -86,19 +89,40 @@ export function LeadsTable({ leads }: LeadsTableProps) {
         }),
       })
 
-      if (response.ok) {
+      // Tentar ler o body da resposta
+      let data: any = {}
+      try {
+        data = await response.json()
+      } catch {
+        data = { error: `HTTP ${response.status}: ${response.statusText}` }
+      }
+
+      if (response.ok && data.success) {
         setSendStatus((prev) => ({ ...prev, [lead.id]: 'success' }))
         setTimeout(() => setSendStatus((prev) => { const n = {...prev}; delete n[lead.id]; return n }), 3000)
       } else {
-        const data = await response.json()
-        console.error('[v0] Erro ao enviar:', data)
+        // Extrair mensagem de erro detalhada
+        const errorMsg = data.error || data.message || `Erro ${response.status}: ${response.statusText}`
+        console.error('Erro ao enviar WhatsApp:', errorMsg, data)
+        
         setSendStatus((prev) => ({ ...prev, [lead.id]: 'error' }))
-        setTimeout(() => setSendStatus((prev) => { const n = {...prev}; delete n[lead.id]; return n }), 4000)
+        setErrorMessage(`Erro ao enviar para ${lead.nome_empresa}: ${errorMsg}`)
+        
+        setTimeout(() => {
+          setSendStatus((prev) => { const n = {...prev}; delete n[lead.id]; return n })
+        }, 5000)
       }
     } catch (error) {
-      console.error('[v0] Erro ao enviar WhatsApp:', error)
+      // Erro de conexão/rede
+      const errorMsg = error instanceof Error ? error.message : 'Erro de conexão'
+      console.error('Erro ao enviar WhatsApp:', errorMsg, error)
+      
       setSendStatus((prev) => ({ ...prev, [lead.id]: 'error' }))
-      setTimeout(() => setSendStatus((prev) => { const n = {...prev}; delete n[lead.id]; return n }), 4000)
+      setErrorMessage(`Erro ao enviar para ${lead.nome_empresa}: ${errorMsg}`)
+      
+      setTimeout(() => {
+        setSendStatus((prev) => { const n = {...prev}; delete n[lead.id]; return n })
+      }, 5000)
     } finally {
       setSendingId(null)
     }
@@ -126,6 +150,22 @@ export function LeadsTable({ leads }: LeadsTableProps) {
 
   return (
     <div className="space-y-4">
+      {/* Toast de erro */}
+      {errorMessage && (
+        <div className="rounded-lg bg-red-50 border border-red-200 p-4 flex items-start justify-between gap-3">
+          <div className="flex-1">
+            <p className="text-sm font-medium text-red-800">Erro no WhatsApp</p>
+            <p className="text-sm text-red-600 mt-1">{errorMessage}</p>
+          </div>
+          <button 
+            onClick={() => setErrorMessage(null)}
+            className="text-red-500 hover:text-red-700 text-lg font-bold"
+          >
+            &times;
+          </button>
+        </div>
+      )}
+
       {/* Mensagem personalizada */}
       <div className="rounded-lg border border-gray-200 bg-white p-3">
         <label className="text-xs font-semibold text-gray-600 uppercase mb-1 block">
@@ -238,4 +278,3 @@ export function LeadsTable({ leads }: LeadsTableProps) {
     </div>
   )
 }
-
