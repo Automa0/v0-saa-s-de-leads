@@ -1,7 +1,6 @@
 'use client'
 
 import { SearchAdvanced, SearchFilters } from '@/components/search-advanced'
-import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Spinner } from '@/components/ui/spinner'
 
@@ -14,7 +13,6 @@ interface ApiErrorDetails {
 }
 
 export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
-  const router = useRouter()
   const [error, setError] = useState<string | null>(null)
   const [errorDetails, setErrorDetails] = useState<ApiErrorDetails | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -72,7 +70,7 @@ export function SearchCompaniesClient({ userEmail }: { userEmail: string }) {
 
       setTimeout(() => {
         setIsLoading(false)
-        router.refresh()
+        window.location.reload()
       }, 2000)
     } catch (err) {
       console.error('[v0] Erro na busca:', err)
