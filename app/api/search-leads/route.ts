@@ -1,105 +1,10 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextRequest, NextResponse } from 'next/server'
 
-interface PlaceDetails {
-  name: string
-  formatted_phone_number: string
-  place_id: string
-}
-
 function isPhoneBrazilian(phone: string): boolean {
   if (!phone) return false
-  return phone.includes('+55') || phone.replace(/\D/g, '').startsWith('55')
-}
-
-async function getPlaceDetails(placeId: string, apiKey: string): Promise<PlaceDetails | null> {
-  try {
-    const params = new URLSearchParams({
-      place_id: placeId,
-      fields: 'name,formatted_phone_number',
-      language: 'pt-BR',
-      key: apiKey,
-    })
-
-    const url = `https://maps.googleapis.com/maps/api/place/details/json?${params.toString()}`
-
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    })
-
-    if (!response.ok) {
-      console.error('[v0] Erro ao obter detalhes do lugar:', response.status)
-      return null
-    }
-
-    const data = await response.json()
-
-    if (data.result && data.result.name && data.result.formatted_phone_number) {
-      return {
-        name: data.result.name,
-        formatted_phone_number: data.result.formatted_phone_number,
-        place_id: placeId,
-      }
-    }
-
-    return null
-  } catch (error) {
-    console.error('[v0] Erro no getPlaceDetails:', error)
-    return null
-  }
-}
-
-async function searchPlaces(query: string, apiKey: string, pageToken?: string) {
-  try {
-    // Construir query string (GET, não POST)
-    const params = new URLSearchParams({
-      query: query,
-      region: 'br',
-      language: 'pt-BR',
-      key: apiKey,
-    })
-
-    if (pageToken) {
-      params.append('pagetoken', pageToken)
-    }
-
-    const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?${params.toString()}`
-    console.log('[v0] Query final enviada:', query)
-    console.log('[v0] URL:', url.replace(apiKey, 'API_KEY_HIDDEN'))
-
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    })
-
-    if (!response.ok) {
-      console.error('[v0] Erro na busca Google Places:', response.status)
-      return { results: [], next_page_token: null, status: 'ERROR' }
-    }
-
-    const data = await response.json()
-    console.log('[v0] Status da API:', data.status)
-    console.log('[v0] Resultados retornados:', data.results?.length || 0)
-    
-    // Se REQUEST_DENIED, logar o erro
-    if (data.status === 'REQUEST_DENIED') {
-      console.error('[v0] REQUEST_DENIED - Chave API inválida ou sem permissão. Error:', data.error_message)
-    }
-
-    return {
-      results: data.results || [],
-      next_page_token: data.next_page_token || null,
-      status: data.status,
-    }
-  } catch (error) {
-    console.error('[v0] Erro no searchPlaces:', error)
-    return { results: [], next_page_token: null, status: 'ERROR' }
-  }
+  const numero = phone.replace(/\D/g, '')
+  return numero.startsWith('55') || (numero.length >= 10 && numero.length <= 11)
 }
 
 export async function POST(request: NextRequest) {
@@ -120,118 +25,169 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const apiKey = process.env.GOOGLE_PLACES_API_KEY?.trim()
-    console.log('[v0] Verificando API Key:', apiKey ? 'Presente' : 'Não encontrada')
-    console.log('[v0] Comprimento da chave:', apiKey?.length || 0)
+    // Usar GOOGLE_PLACES_API_KEY
+    const rawApiKey = process.env.GOOGLE_PLACES_API_KEY
+    const apiKey = rawApiKey?.trim()
+    
+    console.log('=== GOOGLE PLACES API DEBUG ===')
+    console.log('[v0] Env var name: GOOGLE_PLACES_API_KEY')
+    console.log('[v0] Raw value present:', !!rawApiKey)
+    console.log('[v0] After trim present:', !!apiKey)
+    console.log('[v0] Key length (raw):', rawApiKey?.length)
+    console.log('[v0] Key length (trimmed):', apiKey?.length)
+    console.log('[v0] First 5 chars:', apiKey?.substring(0, 5))
+    console.log('[v0] Last 5 chars:', apiKey?.substring(apiKey.length - 5))
+    console.log('[v0] Contains spaces:', /\s/.test(apiKey || ''))
+    console.log('[v0] Full key (first 50):', apiKey?.substring(0, 50))
     
     if (!apiKey) {
-      console.error('[v0] GOOGLE_PLACES_API_KEY não está configurada')
-      return NextResponse.json(
-        { error: 'Google Places API não está configurada. Configure a variável GOOGLE_PLACES_API_KEY nas Settings > Vars' },
-        { status: 500 }
-      )
+      return NextResponse.json({
+        success: false,
+        error: 'GOOGLE_PLACES_API_KEY não está configurada',
+        debug: {
+          env_var_exists: !!rawApiKey,
+          env_keys: Object.keys(process.env).filter(k => k.includes('GOOGLE') || k.includes('PLACES')),
+        }
+      }, { status: 500 })
     }
 
-    console.log('[v0] Buscando: ', query)
-
-    // Query simples - sem adicionar "empresas brasil"
-    // O Google Places já entende a intenção
     const finalQuery = query.trim()
-    console.log('[v0] Query final:', finalQuery)
+    console.log('[v0] Search query:', finalQuery)
+    
+    // Construir URL com query string
+    const params = new URLSearchParams({
+      query: finalQuery,
+      region: 'br',
+      language: 'pt-BR',
+      key: apiKey,
+    })
+    
+    const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?${params.toString()}`
+    console.log('[v0] Request URL:', url.replace(apiKey, 'API_KEY_HIDDEN'))
+    console.log('[v0] API Key in URL:', apiKey)
 
-    // ETAPA 1: Fazer busca no Google Places
-    const searchResult = await searchPlaces(finalQuery, apiKey, pageToken)
-    let { results, next_page_token, status } = searchResult
+    const response = await fetch(url, { method: 'GET' })
+    const data = await response.json()
 
-    console.log('[v0] Status da busca:', status)
-    console.log('[v0] Resultados encontrados:', results.length)
+    console.log('[v0] Google API Response Status:', data.status)
+    console.log('[v0] Results count:', data.results?.length || 0)
+    console.log('[v0] Error message:', data.error_message)
+    console.log('[v0] Full response:', JSON.stringify(data).substring(0, 200))
 
+    if (data.status !== 'OK' && data.status !== 'ZERO_RESULTS') {
+      console.error('=== ERRO NA API ===')
+      console.error('Status:', data.status)
+      console.error('Error:', data.error_message)
+      
+      return NextResponse.json({
+        success: false,
+        error: `API Error: ${data.status} - ${data.error_message}`,
+        api_status: data.status,
+        api_error: data.error_message,
+      }, { status: 500 })
+    }
+
+    const results = data.results || []
+    
+    console.log('[v0] Results array length:', results.length)
+    console.log('[v0] First result sample:', JSON.stringify(results[0], null, 2))
+    
     if (results.length === 0) {
       return NextResponse.json({
         success: true,
-        message: 'Nenhuma empresa encontrada',
         count: 0,
         leads: [],
-        next_page_token: null,
+        message: `Nenhuma empresa encontrada (${data.status})`,
+        api_status: data.status,
       })
     }
 
-    // ETAPA 2: Obter detalhes (nome + telefone) para cada resultado
-    const validLeads: PlaceDetails[] = []
-    const seenPlaceIds = new Set<string>()
-
-    // Fazer requisições em paralelo com limite (5 por vez)
+    // IMPORTANTE: Text Search NÃO retorna telefone!
+    // Precisamos chamar Place Details API para cada resultado
+    console.log('[v0] Buscando detalhes de', results.length, 'lugares...')
+    
+    const leadsValidos: any[] = []
+    
+    // Buscar detalhes em paralelo (máximo 5 por vez para não sobrecarregar)
     const batchSize = 5
     for (let i = 0; i < results.length; i += batchSize) {
       const batch = results.slice(i, i + batchSize)
-      const detailsPromises = batch.map((place: any) =>
-        getPlaceDetails(place.place_id, apiKey)
-      )
-
-      const details = await Promise.all(detailsPromises)
-
-      for (const detail of details) {
-        if (detail && isPhoneBrazilian(detail.formatted_phone_number)) {
-          // Evitar duplicados
-          if (!seenPlaceIds.has(detail.place_id)) {
-            validLeads.push(detail)
-            seenPlaceIds.add(detail.place_id)
+      
+      const detailsPromises = batch.map(async (place: any) => {
+        try {
+          const detailsParams = new URLSearchParams({
+            place_id: place.place_id,
+            fields: 'name,formatted_phone_number,formatted_address',
+            language: 'pt-BR',
+            key: apiKey,
+          })
+          
+          const detailsUrl = `https://maps.googleapis.com/maps/api/place/details/json?${detailsParams.toString()}`
+          const detailsRes = await fetch(detailsUrl, { method: 'GET' })
+          const detailsData = await detailsRes.json()
+          
+          if (detailsData.status === 'OK' && detailsData.result) {
+            const detail = detailsData.result
+            console.log('[v0] Detail for', detail.name, '- Phone:', detail.formatted_phone_number || 'N/A')
+            
+            if (detail.formatted_phone_number && isPhoneBrazilian(detail.formatted_phone_number)) {
+              return {
+                user_id: user.id,
+                nome_empresa: detail.name,
+                telefone: detail.formatted_phone_number,
+                cidade: detail.formatted_address?.split(',').pop()?.trim() || 'Brasil',
+                termo_busca: finalQuery,
+                endereco: detail.formatted_address || '',
+                created_at: new Date().toISOString(),
+              }
+            }
           }
+          return null
+        } catch (err) {
+          console.error('[v0] Error fetching details for', place.name, err)
+          return null
         }
-      }
+      })
+      
+      const batchResults = await Promise.all(detailsPromises)
+      leadsValidos.push(...batchResults.filter(lead => lead !== null))
     }
 
-    console.log('[v0] Leads válidos com telefone:', validLeads.length)
+    console.log('[v0] Leads with valid phone:', leadsValidos.length)
 
-    if (validLeads.length === 0) {
+    if (leadsValidos.length === 0) {
       return NextResponse.json({
         success: true,
-        message: 'Nenhuma empresa com telefone encontrada',
         count: 0,
         leads: [],
-        next_page_token: null,
+        message: 'Nenhuma empresa com telefone brasileiro encontrada',
       })
     }
 
-    // Preparar leads para banco de dados
-    const leads = validLeads.map((place) => ({
-      user_id: user.id,
-      nome_empresa: place.name,
-      telefone: place.formatted_phone_number,
-      cidade: 'Brasil',
-      termo_busca: query.trim(),
-      endereco: '',
-      created_at: new Date().toISOString(),
-    }))
-
-    // Salvar no banco apenas os novos
-    const { error } = await supabase.from('leads').insert(leads)
-
+    // Salvar no banco
+    const { error } = await supabase.from('leads').insert(leadsValidos)
+    
     if (error) {
-      console.error('[v0] Erro ao salvar leads:', error)
-      // Não falhar se o erro for por duplicação de chave, apenas retornar os leads
-      if (!error.message.includes('duplicate')) {
-        throw error
-      }
+      console.error('[v0] Error saving leads:', error)
+      return NextResponse.json({
+        success: false,
+        error: 'Erro ao salvar leads: ' + error.message,
+      }, { status: 500 })
     }
-
-    console.log('[v0] Leads salvos com sucesso')
 
     return NextResponse.json({
       success: true,
-      message: `${leads.length} empresas encontradas`,
-      count: leads.length,
-      leads: leads,
-      total: leads.length,
-      next_page_token: next_page_token,
+      count: leadsValidos.length,
+      leads: leadsValidos,
+      message: `${leadsValidos.length} empresas encontradas`,
+      next_page_token: data.next_page_token,
     })
+
   } catch (error) {
-    console.error('[v0] Erro na busca:', error)
-    return NextResponse.json(
-      {
-        error: error instanceof Error ? error.message : 'Erro ao buscar leads',
-      },
-      { status: 500 }
-    )
+    console.error('[v0] Erro geral:', error)
+    return NextResponse.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Erro desconhecido',
+    }, { status: 500 })
   }
 }
