@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/utils/supabase/server'
 
 const EVOLUTION_API_URL = process.env.EVOLUTION_API_URL || 'http://localhost:8083'
 const EVOLUTION_API_KEY = process.env.EVOLUTION_API_KEY || 'F4C2180C2787-4EA2-B915-59A306E68727'
@@ -7,14 +6,8 @@ const EVOLUTION_INSTANCE = process.env.EVOLUTION_INSTANCE || '23986d44-fe5e-441e
 
 export async function POST(request: NextRequest) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 })
-    }
-
-    const { numero, mensagem } = await request.json()
+    const body = await request.json()
+    const { numero, mensagem } = body
 
     if (!numero || !mensagem) {
       return NextResponse.json({ error: 'Número e mensagem são obrigatórios' }, { status: 400 })
@@ -25,7 +18,7 @@ export async function POST(request: NextRequest) {
     const phoneWithCountry = cleanPhone.startsWith('55') ? cleanPhone : '55' + cleanPhone
 
     console.log('[v0] Enviando WhatsApp para:', phoneWithCountry)
-    console.log('[v0] Evolution API URL:', EVOLUTION_API_URL)
+    console.log('[v0] Evolution API URL:', `${EVOLUTION_API_URL}/message/sendText/${EVOLUTION_INSTANCE}`)
 
     const response = await fetch(
       `${EVOLUTION_API_URL}/message/sendText/${EVOLUTION_INSTANCE}`,
@@ -33,7 +26,7 @@ export async function POST(request: NextRequest) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          apikey: EVOLUTION_API_KEY,
+          'apikey': EVOLUTION_API_KEY,
         },
         body: JSON.stringify({
           number: phoneWithCountry,
