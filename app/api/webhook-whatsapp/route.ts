@@ -21,29 +21,34 @@ ${aiRules}
 ESTILO:
 ${aiStyle}`
 
+  // GARANTIR QUE SYSTEM PROMPT NÃO ESTÁ VAZIO
+  console.log('[v0] SYSTEM PROMPT TAMANHO:', systemPrompt?.length)
+  if (!systemPrompt || systemPrompt.trim().length === 0) {
+    throw new Error('System prompt vazio - config não carregada corretamente')
+  }
+
   console.log('[v0] System Prompt completo:\n', systemPrompt)
 
   if (model === 'openai') {
+    // GARANTIR ORDEM CORRETA - system primeiro, depois history, depois user
     const messages = [
       { role: 'system', content: systemPrompt },
       ...conversationHistory,
       { role: 'user', content: message }
     ]
 
+    // LOGAR EXATAMENTE O QUE ESTÁ SENDO ENVIADO PARA OPENAI
+    console.log('[v0] MESSAGES FINAL:', JSON.stringify(messages, null, 2))
+
     console.log('[v0] ENVIANDO PARA OPENAI:')
     console.log('[v0] Total de mensagens:', messages.length)
     console.log('[v0] Sistema prompt incluído: SIM')
+    console.log('[v0] Sistema prompt length:', systemPrompt.length)
     console.log('[v0] Histórico de mensagens:', conversationHistory.length)
     console.log('[v0] Estrutura de messages:')
     messages.forEach((m, i) => {
       console.log(`[v0]   [${i}] role=${m.role}, content_length=${m.content.length}`)
     })
-    console.log('[v0] ENVIANDO REQUEST:', JSON.stringify({
-      model: 'gpt-4o-mini',
-      messages: messages.map(m => ({ role: m.role, content: m.content.substring(0, 50) + '...' })),
-      temperature: 0.7,
-      max_tokens: 500
-    }))
 
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
@@ -167,29 +172,15 @@ export async function POST(req: Request) {
     // Usar apenas OpenAI como modelo
     const aiModel = 'openai'
     
-    // Usar fallback robusto se os campos estiverem vazios
-    const DEFAULT_SYSTEM_PROMPT = `Você é um assistente especializado no sistema OS Digital Plus.
-Seu objetivo é ajudar o usuário a entender e testar o sistema gratuitamente.
+    // NÃO usar fallback genérico - FORÇAR uso da configuração real do banco
+    const aiInstruction = config.ai_instruction || ''
+    const aiRules = config.ai_rules || ''
+    const aiStyle = config.ai_style || ''
 
-Sempre conduza a conversa para mostrar o valor do sistema.
-Nunca responda de forma genérica.`
-
-    const aiInstruction = config.ai_instruction?.trim() 
-      ? config.ai_instruction 
-      : DEFAULT_SYSTEM_PROMPT
-
-    const aiRules = config.ai_rules?.trim() 
-      ? config.ai_rules 
-      : 'Nunca compartilhe dados de outros usuários. Nunca faça promessas que não pode cumprir.'
-
-    const aiStyle = config.ai_style?.trim() 
-      ? config.ai_style 
-      : 'Comunicação profissional, amigável e direta. Use português claro.'
-
-    console.log('[v0] SYSTEM PROMPT FINAL:')
-    console.log('[v0] Instruction:', aiInstruction.substring(0, 50) + '...')
-    console.log('[v0] Rules:', aiRules.substring(0, 50) + '...')
-    console.log('[v0] Style:', aiStyle.substring(0, 50) + '...')
+    console.log('[v0] VALORES CARREGADOS DO BANCO:')
+    console.log('[v0] Instruction length:', aiInstruction.length)
+    console.log('[v0] Rules length:', aiRules.length)
+    console.log('[v0] Style length:', aiStyle.length)
 
     // Buscar histórico de conversa das últimas 24 horas (últimas 10 mensagens)
     const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
