@@ -7,26 +7,30 @@ async function sleep(ms: number) {
 async function callAI(
   message: string,
   model: string,
-  systemPrompt: string,
-  aiRules: string = '',
   aiInstruction: string = '',
+  aiRules: string = '',
   aiStyle: string = '',
   conversationHistory: Array<{ role: string; content: string }> = []
 ): Promise<string> {
-  // Montar o prompt final com regras, instrução e estilo
-  const finalPrompt = [
-    aiRules ? `REGRAS RÍGIDAS (NUNCA quebrar estas regras):\n${aiRules}\n` : '',
-    aiInstruction ? `INSTRUÇÃO:\n${aiInstruction}\n` : '',
-    aiStyle ? `ESTILO DE COMUNICAÇÃO:\n${aiStyle}\n` : '',
-    systemPrompt
-  ].filter(Boolean).join('\n')
+  // Montar o system prompt exatamente conforme solicitado
+  const systemPrompt = `${aiInstruction}
+
+REGRAS IMPORTANTES:
+${aiRules}
+
+ESTILO:
+${aiStyle}`
+
+  console.log('[v0] System Prompt completo:\n', systemPrompt)
 
   if (model === 'openai') {
     const messages = [
-      { role: 'system', content: finalPrompt },
+      { role: 'system', content: systemPrompt },
       ...conversationHistory,
       { role: 'user', content: message }
     ]
+
+    console.log('[v0] Enviando para OpenAI com', conversationHistory.length, 'mensagens no histórico')
 
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
@@ -55,7 +59,7 @@ async function callAI(
       body: JSON.stringify({
         model: 'claude-3-5-sonnet-20241022',
         max_tokens: 500,
-        system: finalPrompt,
+        system: systemPrompt,
         messages: [
           ...conversationHistory,
           { role: 'user', content: message }
@@ -67,7 +71,7 @@ async function callAI(
     return data?.content?.[0]?.text || ''
   } else if (model === 'groq') {
     const messages = [
-      { role: 'system', content: finalPrompt },
+      { role: 'system', content: systemPrompt },
       ...conversationHistory,
       { role: 'user', content: message }
     ]
@@ -141,9 +145,8 @@ export async function POST(req: Request) {
 
     // Usar apenas OpenAI como modelo
     const aiModel = 'openai'
-    const systemPrompt = config.ai_prompt || 'Você é um assistente de vendas.'
+    const aiInstruction = config.ai_instruction || 'Você é um assistente de vendas profissional.'
     const aiRules = config.ai_rules || ''
-    const aiInstruction = config.ai_instruction || ''
     const aiStyle = config.ai_style || ''
 
     // Buscar histórico de conversa das últimas 24 horas (últimas 10 mensagens)
@@ -168,7 +171,7 @@ export async function POST(req: Request) {
     // Gerar resposta com OpenAI (agora com histórico de conversa)
     let resposta = ''
     try {
-      resposta = await callAI(msg, aiModel, systemPrompt, aiRules, aiInstruction, aiStyle, conversationHistory)
+      resposta = await callAI(msg, aiModel, aiInstruction, aiRules, aiStyle, conversationHistory)
     } catch (error) {
       console.error('[v0] Erro ao chamar IA:', error)
       return new Response(JSON.stringify({ success: true }), { status: 200 })
