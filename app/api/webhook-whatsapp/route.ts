@@ -124,28 +124,46 @@ export async function POST(req: Request) {
     const body = await req.json()
     console.log('[v0] Webhook recebido:', JSON.stringify(body, null, 2))
 
-    const msg = body?.data?.message?.conversation
+    // 1. VERIFICAR SE É O TIPO DE EVENTO CORRETO
+    const event = body?.event
+    if (event !== 'messages.upsert') {
+      console.log('[v0] Ignorado: evento inválido (event=' + event + ')')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    // 2. VERIFICAR SE TEM DATA E MESSAGE
+    if (!body?.data || !body?.data?.message) {
+      console.log('[v0] Ignorado: sem data ou message no payload')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    // 3. IGNORAR MENSAGENS ENVIADAS PELO PRÓPRIO SISTEMA
     const fromMe = body?.data?.key?.fromMe
-    const remoteJid = body?.data?.key?.remoteJid
-
-    // Ignorar mensagens enviadas pelo próprio sistema (fromMe === true)
-    // Processar apenas mensagens de clientes (fromMe === false)
     if (fromMe === true) {
-      console.log('[v0] Ignorando mensagem própria (fromMe=true)')
+      console.log('[v0] Ignorado: mensagem própria (fromMe=true)')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    // Verificar se tem mensagem e se não está vazia
-    if (!msg || msg.trim() === '') {
-      console.log('[v0] Mensagem vazia, ignorando')
+    // 4. EXTRAIR O TEXTO DE FORMA ROBUSTA
+    const text =
+      body?.data?.message?.conversation ||
+      body?.data?.message?.extendedTextMessage?.text ||
+      null
+
+    // 5. SE NÃO HOUVER TEXTO, IGNORAR
+    if (!text || text.trim() === '') {
+      console.log('[v0] Ignorado: evento sem mensagem de texto válida')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    console.log('[v0] Processando mensagem de:', remoteJid, 'Conteúdo:', msg)
+    // 6. LOG DE SUCESSO - MENSAGEM RECEBIDA
+    const remoteJid = body?.data?.key?.remoteJid
+    console.log('[v0] Mensagem recebida do usuário:', text)
+    console.log('[v0] De:', remoteJid)
 
     // Extrair número do remoteJid (formato: 5511999999999@s.whatsapp.net)
     const recipientNumber = remoteJid.replace('@s.whatsapp.net', '').replace(/\D/g, '')
-    
+
     // Buscar a primeira configuração da tabela config usando .single()
     const supabase = await createClient()
 
@@ -214,13 +232,13 @@ export async function POST(req: Request) {
     let resposta = ''
     try {
       console.log('[v0] ANTES DE CHAMAR IA:')
-      console.log('[v0] - Mensagem:', msg.substring(0, 50))
+      console.log('[v0] - Mensagem:', text.substring(0, 50))
       console.log('[v0] - Modelo:', aiModel)
       console.log('[v0] - Histórico:', conversationHistory.length, 'mensagens')
       console.log('[v0] - Instruction:', aiInstruction.substring(0, 30) + '...')
       console.log('[v0] - Rules:', aiRules.substring(0, 30) + '...')
       console.log('[v0] - Style:', aiStyle.substring(0, 30) + '...')
-      resposta = await callAI(msg, aiModel, aiInstruction, aiRules, aiStyle, conversationHistory)
+      resposta = await callAI(text, aiModel, aiInstruction, aiRules, aiStyle, conversationHistory)
       console.log('[v0] Resposta recebida:', resposta.substring(0, 100))
     } catch (error) {
       console.error('[v0] Erro ao chamar IA:', error)
@@ -275,7 +293,7 @@ export async function POST(req: Request) {
           {
             phone_number: recipientNumber,
             role: 'user',
-            content: msg
+            content: text
           },
           {
             phone_number: recipientNumber,
