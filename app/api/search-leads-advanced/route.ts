@@ -157,7 +157,7 @@ export async function POST(request: NextRequest) {
     const batchSize = 5
     for (let i = 0; i < citiesToSearch.length; i += batchSize) {
       const batch = citiesToSearch.slice(i, i + batchSize)
-      
+
       const searchPromises = batch.map(async (c) => {
         console.log(`[v0] Buscando em ${c}...`)
         const results = await searchPlacesByCity(nicho, c, apiKey)
@@ -165,7 +165,7 @@ export async function POST(request: NextRequest) {
       })
 
       const batchResults = await Promise.all(searchPromises)
-      
+
       for (const results of batchResults) {
         for (const place of results) {
           if (!allPlaces[place.place_id]) {
@@ -186,10 +186,10 @@ export async function POST(request: NextRequest) {
     const batchSize2 = 5
     for (let i = 0; i < places.length; i += batchSize2) {
       const batch = places.slice(i, i + batchSize2)
-      
+
       const detailsPromises = batch.map(async (place: any) => {
         const details = await getPlaceDetails(place.place_id, apiKey)
-        
+
         if (details && details.formatted_phone_number && isPhoneBrazilian(details.formatted_phone_number)) {
           return {
             user_id: user.id,
