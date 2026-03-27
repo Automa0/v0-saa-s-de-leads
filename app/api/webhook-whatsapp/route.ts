@@ -8,6 +8,8 @@ export async function POST(req: Request) {
   try {
     const body = await req.json()
 
+    console.log("[v0] BODY COMPLETO:", JSON.stringify(body, null, 2))
+
     // 1. Processar apenas evento "messages.upsert"
     if (body?.event !== 'messages.upsert') {
       console.log('[v0] Ignorado: evento não é messages.upsert')
