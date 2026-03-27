@@ -3,34 +3,24 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 
-interface AiConfig {
+interface Config {
   id: string
-  user_id: string
-  tipo_ia: string
-  prompt_personalizado: string
-  palavras_proibidas: string[]
-  ativo: boolean
+  ai_prompt: string
   delay_min: number
   delay_max: number
-  created_at: string
-  updated_at: string
 }
 
 interface AiConfigClientProps {
-  currentConfig: AiConfig | null
-  userId: string
+  currentConfig: Config | null
 }
 
-export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
+export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
   const [isLoading, setIsLoading] = useState(false)
   const [isSaved, setIsSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const [formData, setFormData] = useState({
-    tipo_ia: currentConfig?.tipo_ia || 'openai',
-    prompt_personalizado: currentConfig?.prompt_personalizado || 'Voce e um especialista em vendas B2B.',
-    palavras_proibidas: currentConfig?.palavras_proibidas?.join(', ') || '',
-    ativo: currentConfig?.ativo ?? true,
+    ai_prompt: currentConfig?.ai_prompt || 'Voce e um especialista em vendas B2B.',
     delay_min: Number(currentConfig?.delay_min) || 1,
     delay_max: Number(currentConfig?.delay_max) || 5,
   })
@@ -44,14 +34,7 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
       const response = await fetch('/api/ai-config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          user_id: userId,
-          ...formData,
-          palavras_proibidas: formData.palavras_proibidas
-            .split(',')
-            .map(w => w.trim())
-            .filter(w => w.length > 0),
-        }),
+        body: JSON.stringify(formData),
       })
 
       if (!response.ok) {
@@ -86,21 +69,15 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
 
       {/* Card de configuracao */}
       <div className="bg-white rounded-lg border border-slate-200 p-6 shadow-sm space-y-6">
-        {/* Modelo de IA */}
+        {/* Modelo de IA - fixo OpenAI */}
         <div>
           <label className="block text-sm font-semibold text-slate-900 mb-2">
             Modelo de IA
           </label>
-          <select
-            value={formData.tipo_ia}
-            onChange={(e) => setFormData({ ...formData, tipo_ia: e.target.value })}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="openai">OpenAI (GPT-4o Mini)</option>
-            <option value="claude">Claude (Anthropic)</option>
-            <option value="groq">Groq</option>
-          </select>
-          <p className="text-xs text-slate-500 mt-1">Selecione qual modelo de IA sera usado para gerar respostas</p>
+          <div className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-slate-100 text-slate-700">
+            OpenAI (GPT-4o Mini)
+          </div>
+          <p className="text-xs text-slate-500 mt-1">Modelo fixo para geracao de respostas</p>
         </div>
 
         {/* Prompt do Sistema */}
@@ -109,42 +86,13 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
             Instrucao para a IA
           </label>
           <textarea
-            value={formData.prompt_personalizado}
-            onChange={(e) => setFormData({ ...formData, prompt_personalizado: e.target.value })}
+            value={formData.ai_prompt}
+            onChange={(e) => setFormData({ ...formData, ai_prompt: e.target.value })}
             rows={4}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
             placeholder="Ex: Voce e um especialista em vendas de software que responde rapidamente e profissionalmente..."
           />
           <p className="text-xs text-slate-500 mt-1">Este prompt sera enviado a IA para orientar como ela responde</p>
-        </div>
-
-        {/* Palavras Proibidas */}
-        <div>
-          <label className="block text-sm font-semibold text-slate-900 mb-2">
-            Palavras Proibidas
-          </label>
-          <textarea
-            value={formData.palavras_proibidas}
-            onChange={(e) => setFormData({ ...formData, palavras_proibidas: e.target.value })}
-            rows={2}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-            placeholder="Ex: spam, proibido, nao responder"
-          />
-          <p className="text-xs text-slate-500 mt-1">Separe as palavras por virgula. A resposta sera recusada se contiver estas palavras</p>
-        </div>
-
-        {/* Ativo */}
-        <div className="flex items-center gap-3">
-          <input
-            type="checkbox"
-            id="ativo"
-            checked={formData.ativo}
-            onChange={(e) => setFormData({ ...formData, ativo: e.target.checked })}
-            className="w-4 h-4 rounded cursor-pointer"
-          />
-          <label htmlFor="ativo" className="text-sm font-semibold text-slate-900 cursor-pointer">
-            Respostas Automaticas Ativadas
-          </label>
         </div>
 
         {/* Comportamento Humanizado */}
@@ -203,8 +151,7 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
         <h3 className="font-semibold text-blue-900 text-sm mb-2">Como funciona</h3>
         <ul className="text-xs text-blue-800 space-y-1">
           <li>Estas configuracoes serao usadas quando uma mensagem chegar no webhook</li>
-          <li>A IA gerara uma resposta baseada no prompt e no conteudo da mensagem</li>
-          <li>A resposta sera validada contra as palavras proibidas antes de enviar</li>
+          <li>A IA OpenAI gerara uma resposta baseada no prompt e no conteudo da mensagem</li>
           <li>Havera um delay humanizado antes de enviar a resposta</li>
         </ul>
       </div>
