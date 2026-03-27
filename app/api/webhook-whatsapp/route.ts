@@ -30,7 +30,20 @@ ${aiStyle}`
       { role: 'user', content: message }
     ]
 
-    console.log('[v0] Enviando para OpenAI com', conversationHistory.length, 'mensagens no histórico')
+    console.log('[v0] ENVIANDO PARA OPENAI:')
+    console.log('[v0] Total de mensagens:', messages.length)
+    console.log('[v0] Sistema prompt incluído: SIM')
+    console.log('[v0] Histórico de mensagens:', conversationHistory.length)
+    console.log('[v0] Estrutura de messages:')
+    messages.forEach((m, i) => {
+      console.log(`[v0]   [${i}] role=${m.role}, content_length=${m.content.length}`)
+    })
+    console.log('[v0] ENVIANDO REQUEST:', JSON.stringify({
+      model: 'gpt-4o-mini',
+      messages: messages.map(m => ({ role: m.role, content: m.content.substring(0, 50) + '...' })),
+      temperature: 0.7,
+      max_tokens: 500
+    }))
 
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
@@ -47,6 +60,10 @@ ${aiStyle}`
     })
 
     const data = await response.json()
+    console.log('[v0] RESPOSTA OPENAI:', data?.choices?.[0]?.message?.content?.substring(0, 100) || 'VAZIA')
+    if (data?.error) {
+      console.error('[v0] ERRO OPENAI:', data.error)
+    }
     return data?.choices?.[0]?.message?.content || ''
   } else if (model === 'claude') {
     const response = await fetch('https://api.anthropic.com/v1/messages', {
@@ -198,15 +215,22 @@ Nunca responda de forma genérica.`
     console.log('[v0] - System prompt: OK')
     console.log('[v0] - History messages:', conversationHistory.length)
     console.log('[v0] - User message: OK')
+    console.log('[v0] - AI Instruction length:', aiInstruction.length)
+    console.log('[v0] - AI Rules length:', aiRules.length)
+    console.log('[v0] - AI Style length:', aiStyle.length)
 
     // Gerar resposta com OpenAI (agora com histórico de conversa)
     let resposta = ''
     try {
-      console.log('[v0] Chamando IA com:')
-      console.log('[v0] - Mensagem:', msg)
+      console.log('[v0] ANTES DE CHAMAR IA:')
+      console.log('[v0] - Mensagem:', msg.substring(0, 50))
+      console.log('[v0] - Modelo:', aiModel)
       console.log('[v0] - Histórico:', conversationHistory.length, 'mensagens')
+      console.log('[v0] - Instruction:', aiInstruction.substring(0, 30) + '...')
+      console.log('[v0] - Rules:', aiRules.substring(0, 30) + '...')
+      console.log('[v0] - Style:', aiStyle.substring(0, 30) + '...')
       resposta = await callAI(msg, aiModel, aiInstruction, aiRules, aiStyle, conversationHistory)
-      console.log('[v0] Resposta recebida:', resposta)
+      console.log('[v0] Resposta recebida:', resposta.substring(0, 100))
     } catch (error) {
       console.error('[v0] Erro ao chamar IA:', error)
       return new Response(JSON.stringify({ success: true }), { status: 200 })
