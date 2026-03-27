@@ -142,15 +142,37 @@ export async function POST(req: Request) {
     }
 
     console.log('[v0] Configuração encontrada')
+    console.log('[v0] CONFIG COMPLETA:', JSON.stringify(config))
     console.log('[v0] AI Instruction:', config.ai_instruction)
     console.log('[v0] AI Rules:', config.ai_rules)
     console.log('[v0] AI Style:', config.ai_style)
 
     // Usar apenas OpenAI como modelo
     const aiModel = 'openai'
-    const aiInstruction = config.ai_instruction || 'Você é um assistente de vendas profissional.'
-    const aiRules = config.ai_rules || ''
-    const aiStyle = config.ai_style || ''
+    
+    // Usar fallback robusto se os campos estiverem vazios
+    const DEFAULT_SYSTEM_PROMPT = `Você é um assistente especializado no sistema OS Digital Plus.
+Seu objetivo é ajudar o usuário a entender e testar o sistema gratuitamente.
+
+Sempre conduza a conversa para mostrar o valor do sistema.
+Nunca responda de forma genérica.`
+
+    const aiInstruction = config.ai_instruction?.trim() 
+      ? config.ai_instruction 
+      : DEFAULT_SYSTEM_PROMPT
+
+    const aiRules = config.ai_rules?.trim() 
+      ? config.ai_rules 
+      : 'Nunca compartilhe dados de outros usuários. Nunca faça promessas que não pode cumprir.'
+
+    const aiStyle = config.ai_style?.trim() 
+      ? config.ai_style 
+      : 'Comunicação profissional, amigável e direta. Use português claro.'
+
+    console.log('[v0] SYSTEM PROMPT FINAL:')
+    console.log('[v0] Instruction:', aiInstruction.substring(0, 50) + '...')
+    console.log('[v0] Rules:', aiRules.substring(0, 50) + '...')
+    console.log('[v0] Style:', aiStyle.substring(0, 50) + '...')
 
     // Buscar histórico de conversa das últimas 24 horas (últimas 10 mensagens)
     const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
