@@ -4,34 +4,94 @@ async function sleep(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-async function callAI(
-  message: string,
-  model: string,
-  aiInstruction: string = '',
-  aiRules: string = '',
-  aiStyle: string = '',
-  conversationHistory: Array<{ role: string; content: string }> = []
-): Promise<string> {
-  // Montar o system prompt exatamente conforme solicitado
-  const systemPrompt = `${aiInstruction}
+export async function POST(req: Request) {
+  try {
+    const body = await req.json()
+
+    // 1. Processar apenas evento "messages.upsert"
+    if (body?.event !== 'messages.upsert') {
+      console.log('[v0] Ignorado: evento não é messages.upsert')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    // 2. Extrair mensagem corretamente
+    const msg = body?.data?.messages?.[0]
+    
+    if (!msg) {
+      console.log('[v0] Ignorado: mensagem não existe')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    // Ignorar se fromMe === true
+    if (msg.key?.fromMe === true) {
+      console.log('[v0] Ignorado: mensagem própria (fromMe=true)')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    // 3. Extrair texto de conversation ou extendedTextMessage?.text
+    const texto =
+      msg.message?.conversation ||
+      msg.message?.extendedTextMessage?.text
+
+    // Ignorar se não tiver texto
+    if (!texto || texto.trim() === '') {
+      console.log('[v0] Ignorado: sem texto válido')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    console.log('[v0] Mensagem recebida:', texto)
+
+    // 4. Buscar configuração no banco
+    const supabase = await createClient()
+    const { data: config, error: configError } = await supabase
+      .from('config')
+      .select('ai_instruction, ai_rules, ai_style')
+      .limit(1)
+      .single()
+
+    if (configError || !config) {
+      console.error('[v0] Erro ao buscar config:', configError)
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    // 5. Montar system prompt
+    const systemPrompt = `${config.ai_instruction}
 
 REGRAS IMPORTANTES:
-${aiRules}
+${config.ai_rules}
 
 ESTILO:
-${aiStyle}`
+${config.ai_style}`
 
-  console.log('[v0] System Prompt completo:\n', systemPrompt)
+    // 5.1. Buscar histórico de conversa do usuário
+    const remoteJid = msg.key?.remoteJid
+    const recipientNumber = remoteJid?.replace('@s.whatsapp.net', '').replace(/\D/g, '')
 
-  if (model === 'openai') {
+    const { data: historicoMessages } = await supabase
+      .from('messages')
+      .select('role, content')
+      .eq('phone_number', recipientNumber)
+      .order('created_at', { ascending: true })
+      .limit(10)
+
+    // 5.2. Converter histórico para formato OpenAI
+    const historicoFormatado = (historicoMessages || []).map(msg => ({
+      role: msg.role,
+      content: msg.content
+    }))
+
+    console.log('[v0] HISTÓRICO:', historicoFormatado)
+
+    // 6. Montar messages com histórico
     const messages = [
       { role: 'system', content: systemPrompt },
-      ...conversationHistory,
-      { role: 'user', content: message }
+      ...historicoFormatado,
+      { role: 'user', content: texto }
     ]
 
-    console.log('[v0] Enviando para OpenAI com', conversationHistory.length, 'mensagens no histórico')
-
+    // 7. LOG OBRIGATÓRIO
+    console.log('[v0] SYSTEM PROMPT:', systemPrompt)
+    console.log('[v0] MESSAGES FINAL:', JSON.stringify(messages, null, 2))
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -47,191 +107,27 @@ ${aiStyle}`
     })
 
     const data = await response.json()
-    return data?.choices?.[0]?.message?.content || ''
-  } else if (model === 'claude') {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'x-api-key': process.env.ANTHROPIC_API_KEY || '',
-        'Content-Type': 'application/json',
-        'anthropic-version': '2023-06-01'
-      },
-      body: JSON.stringify({
-        model: 'claude-3-5-sonnet-20241022',
-        max_tokens: 500,
-        system: systemPrompt,
-        messages: [
-          ...conversationHistory,
-          { role: 'user', content: message }
-        ]
-      })
-    })
 
-    const data = await response.json()
-    return data?.content?.[0]?.text || ''
-  } else if (model === 'groq') {
-    const messages = [
-      { role: 'system', content: systemPrompt },
-      ...conversationHistory,
-      { role: 'user', content: message }
-    ]
-
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${process.env.GROQ_API_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: 'mixtral-8x7b-32768',
-        messages,
-        temperature: 0.7,
-        max_tokens: 500
-      })
-    })
-
-    const data = await response.json()
-    return data?.choices?.[0]?.message?.content || ''
-  }
-
-  return ''
-}
-
-export async function POST(req: Request) {
-  try {
-    const body = await req.json()
-    console.log('[v0] Webhook recebido:', JSON.stringify(body, null, 2))
-
-    const msg = body?.data?.message?.conversation
-    const fromMe = body?.data?.key?.fromMe
-    const remoteJid = body?.data?.key?.remoteJid
-
-    // Ignorar mensagens enviadas pelo próprio sistema (fromMe === true)
-    // Processar apenas mensagens de clientes (fromMe === false)
-    if (fromMe === true) {
-      console.log('[v0] Ignorando mensagem própria (fromMe=true)')
-      return new Response(JSON.stringify({ success: true }), { status: 200 })
-    }
-
-    // Verificar se tem mensagem e se não está vazia
-    if (!msg || msg.trim() === '') {
-      console.log('[v0] Mensagem vazia, ignorando')
-      return new Response(JSON.stringify({ success: true }), { status: 200 })
-    }
-
-    console.log('[v0] Processando mensagem de:', remoteJid, 'Conteúdo:', msg)
-
-    // Extrair número do remoteJid (formato: 5511999999999@s.whatsapp.net)
-    const recipientNumber = remoteJid.replace('@s.whatsapp.net', '').replace(/\D/g, '')
-    
-    // Buscar a primeira configuração da tabela config usando .single()
-    const supabase = await createClient()
-
-    const { data: config, error: configError } = await supabase
-      .from('config')
-      .select('*')
-      .limit(1)
-      .single()
-
-    console.log('[v0] Query config result:', config)
-    if (configError) console.log('[v0] Config error:', configError)
-
-    if (!config) {
-      console.log('[v0] Nenhuma configuração de IA encontrada na tabela config')
-      return new Response(JSON.stringify({ success: true }), { status: 200 })
-    }
-
-    console.log('[v0] Configuração encontrada')
-    console.log('[v0] CONFIG COMPLETA:', JSON.stringify(config))
-    console.log('[v0] AI Instruction:', config.ai_instruction)
-    console.log('[v0] AI Rules:', config.ai_rules)
-    console.log('[v0] AI Style:', config.ai_style)
-
-    // Usar apenas OpenAI como modelo
-    const aiModel = 'openai'
-    
-    // Usar fallback robusto se os campos estiverem vazios
-    const DEFAULT_SYSTEM_PROMPT = `Você é um assistente especializado no sistema OS Digital Plus.
-Seu objetivo é ajudar o usuário a entender e testar o sistema gratuitamente.
-
-Sempre conduza a conversa para mostrar o valor do sistema.
-Nunca responda de forma genérica.`
-
-    const aiInstruction = config.ai_instruction?.trim() 
-      ? config.ai_instruction 
-      : DEFAULT_SYSTEM_PROMPT
-
-    const aiRules = config.ai_rules?.trim() 
-      ? config.ai_rules 
-      : 'Nunca compartilhe dados de outros usuários. Nunca faça promessas que não pode cumprir.'
-
-    const aiStyle = config.ai_style?.trim() 
-      ? config.ai_style 
-      : 'Comunicação profissional, amigável e direta. Use português claro.'
-
-    console.log('[v0] SYSTEM PROMPT FINAL:')
-    console.log('[v0] Instruction:', aiInstruction.substring(0, 50) + '...')
-    console.log('[v0] Rules:', aiRules.substring(0, 50) + '...')
-    console.log('[v0] Style:', aiStyle.substring(0, 50) + '...')
-
-    // Buscar histórico de conversa das últimas 24 horas (últimas 10 mensagens)
-    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
-    
-    const { data: history, error: historyError } = await supabase
-      .from('messages')
-      .select('*')
-      .eq('phone_number', recipientNumber)
-      .gte('created_at', twentyFourHoursAgo)
-      .order('created_at', { ascending: true })
-      .limit(10)
-
-    console.log('[v0] Histórico encontrado:', history?.length || 0, 'mensagens')
-    if (historyError) console.log('[v0] History error:', historyError)
-
-    // Converter histórico para formato de conversa
-    const conversationHistory = (history || []).map(msg => ({
-      role: msg.role,
-      content: msg.content
-    }))
-
-    console.log('[v0] FINAL MESSAGES ARRAY:')
-    console.log('[v0] - System prompt: OK')
-    console.log('[v0] - History messages:', conversationHistory.length)
-    console.log('[v0] - User message: OK')
-
-    // Gerar resposta com OpenAI (agora com histórico de conversa)
-    let resposta = ''
-    try {
-      console.log('[v0] Chamando IA com:')
-      console.log('[v0] - Mensagem:', msg)
-      console.log('[v0] - Histórico:', conversationHistory.length, 'mensagens')
-      resposta = await callAI(msg, aiModel, aiInstruction, aiRules, aiStyle, conversationHistory)
-      console.log('[v0] Resposta recebida:', resposta)
-    } catch (error) {
-      console.error('[v0] Erro ao chamar IA:', error)
-      return new Response(JSON.stringify({ success: true }), { status: 200 })
-    }
+    // 9. Receber resposta da IA
+    const resposta = data?.choices?.[0]?.message?.content
 
     if (!resposta) {
-      console.error('[v0] Resposta vazia da IA')
+      console.error('[v0] Erro: resposta vazia da IA', data?.error)
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    console.log('[v0] Resposta gerada:', resposta)
+    // 11. Logar resposta
+    console.log('[v0] RESPOSTA IA:', resposta)
 
-    // Aplicar delay humanizado se configurado
-    if (config.delay_min && config.delay_max) {
-      const delayMs = Math.random() * (config.delay_max * 1000 - config.delay_min * 1000) + config.delay_min * 1000
-      console.log(`[v0] Aguardando ${Math.round(delayMs / 1000)}s antes de enviar...`)
-      await sleep(delayMs)
+    // 10. Enviar resposta para o WhatsApp
+    if (!recipientNumber) {
+      console.error('[v0] Erro: número inválido')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    // Enviar resposta via Evolution API
     const evolutionUrl = process.env.EVOLUTION_API_URL || 'http://localhost:8083'
     const evolutionInstance = process.env.EVOLUTION_INSTANCE || 'System'
     const evolutionApiKey = process.env.EVOLUTION_API_KEY
-
-    console.log('[v0] Enviando para Evolution:', evolutionUrl, evolutionInstance)
 
     const sendResponse = await fetch(
       `${evolutionUrl}/message/sendText/${evolutionInstance}`,
@@ -249,18 +145,17 @@ Nunca responda de forma genérica.`
     )
 
     if (!sendResponse.ok) {
-      const errorText = await sendResponse.text()
-      console.error('[v0] Erro ao enviar resposta via Evolution:', errorText)
+      console.error('[v0] Erro ao enviar via Evolution:', await sendResponse.text())
     } else {
-      console.log('[v0] Resposta enviada com sucesso para:', remoteJid)
-      
-      // Salvar ambas as mensagens no banco de dados
+      console.log('[v0] Resposta enviada com sucesso')
+
+      // 11. Salvar mensagens no histórico
       try {
         await supabase.from('messages').insert([
           {
             phone_number: recipientNumber,
             role: 'user',
-            content: msg
+            content: texto
           },
           {
             phone_number: recipientNumber,
@@ -270,14 +165,11 @@ Nunca responda de forma genérica.`
         ])
         console.log('[v0] Mensagens salvas no histórico')
       } catch (error) {
-        console.error('[v0] Erro ao salvar mensagens no histórico:', error)
+        console.error('[v0] Erro ao salvar histórico:', error)
       }
     }
 
-    return new Response(JSON.stringify({ success: true }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' }
-    })
+    return new Response(JSON.stringify({ success: true }), { status: 200 })
   } catch (error) {
     console.error('[v0] Erro no webhook:', error)
     return new Response(JSON.stringify({ success: true }), { status: 200 })
