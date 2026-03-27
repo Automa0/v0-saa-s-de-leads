@@ -160,9 +160,8 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
                 type="number"
                 min="1"
                 max="60"
-                value={formData.delay_min}
-                onChange={(e) => setFormData({ ...formData, delay_min: parseInt(e.target.value) || 0 })}
-                onBlur={(e) => { if (!e.target.value || parseInt(e.target.value) < 1) setFormData(f => ({ ...f, delay_min: 1 })) }}
+                value={isNaN(formData.delay_min) ? '' : formData.delay_min}
+                onChange={(e) => setFormData({ ...formData, delay_min: e.target.value === '' ? 1 : parseInt(e.target.value) || 1 })}
                 className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -174,9 +173,8 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
                 type="number"
                 min="1"
                 max="60"
-                value={formData.delay_max}
-                onChange={(e) => setFormData({ ...formData, delay_max: parseInt(e.target.value) || 0 })}
-                onBlur={(e) => { if (!e.target.value || parseInt(e.target.value) < 1) setFormData(f => ({ ...f, delay_max: 5 })) }}
+                value={isNaN(formData.delay_max) ? '' : formData.delay_max}
+                onChange={(e) => setFormData({ ...formData, delay_max: e.target.value === '' ? 5 : parseInt(e.target.value) || 5 })}
                 className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
