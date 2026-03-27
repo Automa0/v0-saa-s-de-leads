@@ -112,13 +112,13 @@ ${config.ai_style}`
       })
     })
 
-    const data = await response.json()
+    const openaiData = await response.json()
 
     // 9. Receber resposta da IA
-    const resposta = data?.choices?.[0]?.message?.content
+    const resposta = openaiData?.choices?.[0]?.message?.content
 
     if (!resposta) {
-      console.error('[v0] Erro: resposta vazia da IA', data?.error)
+      console.error('[v0] Erro: resposta vazia da IA', openaiData?.error)
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
