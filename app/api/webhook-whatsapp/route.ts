@@ -51,7 +51,7 @@ export async function POST(req: Request) {
     const supabase = await createClient()
     const { data: config, error: configError } = await supabase
       .from('config')
-      .select('ai_instruction, ai_rules, ai_style')
+      .select('ai_instruction, ai_rules, ai_context_url')
       .limit(1)
       .single()
 
@@ -60,16 +60,28 @@ export async function POST(req: Request) {
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    // 5. Montar system prompt
+    // 5. Buscar contexto externo se URL estiver configurada
+    let contextoExterno = ''
+    if (config.ai_context_url) {
+      try {
+        console.log('[v0] Buscando contexto de:', config.ai_context_url)
+        const contextResponse = await fetch(config.ai_context_url, { method: 'GET' })
+        if (contextResponse.ok) {
+          contextoExterno = await contextResponse.text()
+          console.log('[v0] Contexto obtido:', contextoExterno.substring(0, 200))
+        }
+      } catch (error) {
+        console.error('[v0] Erro ao buscar contexto externo:', error)
+      }
+    }
+
+    // 6. Montar system prompt
     const systemPrompt = `${config.ai_instruction}
 
 REGRAS IMPORTANTES:
-${config.ai_rules}
+${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
 
-ESTILO:
-${config.ai_style}`
-
-    // 5.1. Buscar histórico de conversa do usuário
+    // 6.1. Buscar histórico de conversa do usuário
     const remoteJid = key?.remoteJid
     const recipientNumber = remoteJid?.replace('@s.whatsapp.net', '').replace(/\D/g, '')
 
@@ -80,7 +92,7 @@ ${config.ai_style}`
       .order('created_at', { ascending: true })
       .limit(10)
 
-    // 5.2. Converter histórico para formato OpenAI
+    // 6.2. Converter histórico para formato OpenAI
     const historicoFormatado = (historicoMessages || []).map(msg => ({
       role: msg.role,
       content: msg.content
@@ -88,14 +100,14 @@ ${config.ai_style}`
 
     console.log('[v0] HISTÓRICO:', historicoFormatado)
 
-    // 6. Montar messages com histórico
+    // 7. Montar messages com histórico
     const messages = [
       { role: 'system', content: systemPrompt },
       ...historicoFormatado,
       { role: 'user', content: texto }
     ]
 
-    // 7. LOG OBRIGATÓRIO
+    // 8. LOG OBRIGATÓRIO
     console.log('[v0] SYSTEM PROMPT:', systemPrompt)
     console.log('[v0] MESSAGES FINAL:', JSON.stringify(messages, null, 2))
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -122,10 +134,10 @@ ${config.ai_style}`
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    // 11. Logar resposta
+    // 10. Logar resposta
     console.log('[v0] RESPOSTA IA:', resposta)
 
-    // 10. Enviar resposta para o WhatsApp
+    // 11. Enviar resposta para o WhatsApp
     if (!recipientNumber) {
       console.error('[v0] Erro: número inválido')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
@@ -155,7 +167,7 @@ ${config.ai_style}`
     } else {
       console.log('[v0] Resposta enviada com sucesso')
 
-      // 11. Salvar mensagens no histórico
+      // 12. Salvar mensagens no histórico
       try {
         await supabase.from('messages').insert([
           {

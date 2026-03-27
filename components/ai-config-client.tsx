@@ -10,7 +10,7 @@ interface Config {
   delay_max: number
   ai_rules?: string
   ai_instruction?: string
-  ai_style?: string
+  ai_context_url?: string
 }
 
 interface AiConfigClientProps {
@@ -28,7 +28,7 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
     delay_max: Number(currentConfig?.delay_max) || 5,
     ai_rules: currentConfig?.ai_rules || '',
     ai_instruction: currentConfig?.ai_instruction || 'Você é um assistente de vendas profissional.',
-    ai_style: currentConfig?.ai_style || 'Comunicação clara, profissional e amigável',
+    ai_context_url: currentConfig?.ai_context_url || '',
   })
 
   const handleSave = async () => {
@@ -131,19 +131,19 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
           <p className="text-xs text-slate-500 mt-1">Define o comportamento, objetivo e contexto da IA</p>
         </div>
 
-        {/* Estilo da IA */}
+        {/* URL de Contexto */}
         <div>
           <label className="block text-sm font-semibold text-slate-900 mb-2">
-            Estilo da IA (forma de resposta)
+            URL de Contexto Externo (opcional)
           </label>
-          <textarea
-            value={formData.ai_style}
-            onChange={(e) => setFormData({ ...formData, ai_style: e.target.value })}
-            rows={3}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-            placeholder="Ex: Comunicação clara, profissional, amigável e direta. Use emojis ocasionais..."
+          <input
+            type="url"
+            value={formData.ai_context_url}
+            onChange={(e) => setFormData({ ...formData, ai_context_url: e.target.value })}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            placeholder="Ex: https://exemplo.com/contexto.txt"
           />
-          <p className="text-xs text-slate-500 mt-1">Define como a IA se comunica com os usuários</p>
+          <p className="text-xs text-slate-500 mt-1">URL para buscar contexto adicional (ex: FAQ, documentação). Deixe em branco para desativar.</p>
         </div>
 
         {/* Comportamento Humanizado */}
