@@ -1,7 +1,7 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
-import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap } from 'lucide-react'
+import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap, Plus, X } from 'lucide-react'
 import { useState, useRef } from 'react'
 
 interface Lead {
@@ -18,7 +18,8 @@ interface LeadsTableProps {
   leads: Lead[]
 }
 
-export function LeadsTable({ leads }: LeadsTableProps) {
+export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
+  const [leads, setLeads] = useState<Lead[]>(initialLeads)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -30,6 +31,16 @@ export function LeadsTable({ leads }: LeadsTableProps) {
   const [autoDispatchStatus, setAutoDispatchStatus] = useState<string | null>(null)
   const [autoDispatchProgress, setAutoDispatchProgress] = useState({ current: 0, total: 0, blockCurrent: 0, blockTotal: 0 })
   const abortAutoDispatchRef = useRef(false)
+
+  // Modal criar lead
+  const [showCreateModal, setShowCreateModal] = useState(false)
+  const [isCreating, setIsCreating] = useState(false)
+  const [createForm, setCreateForm] = useState({
+    nome_empresa: '',
+    telefone: '',
+    cidade: '',
+    endereco: '',
+  })
   
   // Configurações do disparo humanizado
   const [showConfig, setShowConfig] = useState(false)
@@ -50,8 +61,8 @@ export function LeadsTable({ leads }: LeadsTableProps) {
     try {
       const response = await fetch(`/api/leads?id=${id}`, { method: 'DELETE' })
       if (response.ok) {
-        // Não chamar router.refresh() aqui, apenas atualizar o estado
-        setTimeout(() => window.location.reload(), 500)
+        setLeads(prev => prev.filter(l => l.id !== id))
+        setSelectedIds(prev => { const n = new Set(prev); n.delete(id); return n })
       }
     } finally {
       setDeletingId(null)
@@ -65,10 +76,35 @@ export function LeadsTable({ leads }: LeadsTableProps) {
       for (const id of Array.from(selectedIds)) {
         await fetch(`/api/leads?id=${id}`, { method: 'DELETE' })
       }
+      setLeads(prev => prev.filter(l => !selectedIds.has(l.id)))
       setSelectedIds(new Set())
-      setTimeout(() => window.location.reload(), 500)
     } catch (error) {
       console.error('Erro ao deletar selecionados:', error)
+    }
+  }
+
+  const handleCreateLead = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!createForm.nome_empresa || !createForm.telefone) return
+    setIsCreating(true)
+    try {
+      const response = await fetch('/api/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(createForm),
+      })
+      const data = await response.json()
+      if (response.ok && data.lead) {
+        setLeads(prev => [data.lead, ...prev])
+        setCreateForm({ nome_empresa: '', telefone: '', cidade: '', endereco: '' })
+        setShowCreateModal(false)
+      } else {
+        setErrorMessage(data.error || 'Erro ao criar lead')
+      }
+    } catch {
+      setErrorMessage('Erro ao criar lead')
+    } finally {
+      setIsCreating(false)
     }
   }
 
@@ -300,14 +336,99 @@ export function LeadsTable({ leads }: LeadsTableProps) {
 
   if (leads.length === 0) {
     return (
-      <div className="rounded-lg border border-gray-200 bg-white p-8 text-center">
-        <div className="mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center rounded-lg bg-gray-100">
-          <Phone className="h-6 w-6 text-gray-400" />
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <p className="text-sm text-gray-500">Nenhum lead cadastrado</p>
+          <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white" onClick={() => setShowCreateModal(true)}>
+            <Plus className="h-4 w-4 mr-1" />
+            Criar Lead
+          </Button>
         </div>
-        <p className="text-gray-500">Nenhuma empresa encontrada. Realize uma busca para começar.</p>
+        <div className="rounded-lg border border-gray-200 bg-white p-8 text-center">
+          <div className="mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center rounded-lg bg-gray-100">
+            <Phone className="h-6 w-6 text-gray-400" />
+          </div>
+          <p className="text-gray-500">Nenhuma empresa encontrada. Realize uma busca ou crie um lead manualmente.</p>
+        </div>
+
       </div>
     )
   }
+
+  // Componente do Modal reutilizado no return principal
+  const CreateLeadModal = () => (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-md rounded-xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
+          <h3 className="text-base font-semibold text-gray-900">Criar Lead Manualmente</h3>
+          <button onClick={() => setShowCreateModal(false)} className="rounded p-1 hover:bg-gray-100">
+            <X className="h-5 w-5 text-gray-500" />
+          </button>
+        </div>
+        <form onSubmit={handleCreateLead} className="p-5 space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">Nome da Empresa *</label>
+            <input
+              type="text"
+              required
+              value={createForm.nome_empresa}
+              onChange={(e) => setCreateForm({ ...createForm, nome_empresa: e.target.value })}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Ex: Empresa XYZ"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">Telefone (WhatsApp) *</label>
+            <input
+              type="text"
+              required
+              value={createForm.telefone}
+              onChange={(e) => setCreateForm({ ...createForm, telefone: e.target.value })}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Ex: 5511999999999"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">Cidade</label>
+            <input
+              type="text"
+              value={createForm.cidade}
+              onChange={(e) => setCreateForm({ ...createForm, cidade: e.target.value })}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Ex: São Paulo"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">Endereço</label>
+            <input
+              type="text"
+              value={createForm.endereco}
+              onChange={(e) => setCreateForm({ ...createForm, endereco: e.target.value })}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Ex: Rua das Flores, 123"
+            />
+          </div>
+          <div className="flex gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(false)}
+              className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={isCreating}
+              className="flex-1 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {isCreating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              {isCreating ? 'Criando...' : 'Criar Lead'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
 
   return (
     <div className="space-y-4">
@@ -479,6 +600,14 @@ export function LeadsTable({ leads }: LeadsTableProps) {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            size="sm"
+            className="bg-blue-600 hover:bg-blue-700 text-white"
+            onClick={() => setShowCreateModal(true)}
+          >
+            <Plus className="h-4 w-4 mr-1" />
+            Criar Lead
+          </Button>
           <Button size="sm" variant="outline" onClick={handleRefresh} disabled={isRefreshing || isAutoDispatching}>
             <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
           </Button>
@@ -578,6 +707,8 @@ export function LeadsTable({ leads }: LeadsTableProps) {
           </div>
         ))}
       </div>
+      {/* Modal Criar Lead */}
+      {showCreateModal && <CreateLeadModal />}
     </div>
   )
 }
