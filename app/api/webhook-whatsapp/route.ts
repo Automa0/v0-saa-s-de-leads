@@ -63,17 +63,35 @@ ${config.ai_rules}
 ESTILO:
 ${config.ai_style}`
 
-    // 6. Montar messages
+    // 5.1. Buscar histórico de conversa do usuário
+    const remoteJid = msg.key?.remoteJid
+    const recipientNumber = remoteJid?.replace('@s.whatsapp.net', '').replace(/\D/g, '')
+
+    const { data: historicoMessages } = await supabase
+      .from('messages')
+      .select('role, content')
+      .eq('phone_number', recipientNumber)
+      .order('created_at', { ascending: true })
+      .limit(10)
+
+    // 5.2. Converter histórico para formato OpenAI
+    const historicoFormatado = (historicoMessages || []).map(msg => ({
+      role: msg.role,
+      content: msg.content
+    }))
+
+    console.log('[v0] HISTÓRICO:', historicoFormatado)
+
+    // 6. Montar messages com histórico
     const messages = [
       { role: 'system', content: systemPrompt },
+      ...historicoFormatado,
       { role: 'user', content: texto }
     ]
 
     // 7. LOG OBRIGATÓRIO
     console.log('[v0] SYSTEM PROMPT:', systemPrompt)
     console.log('[v0] MESSAGES FINAL:', JSON.stringify(messages, null, 2))
-
-    // 8. Chamar OpenAI corretamente
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -102,9 +120,6 @@ ${config.ai_style}`
     console.log('[v0] RESPOSTA IA:', resposta)
 
     // 10. Enviar resposta para o WhatsApp
-    const remoteJid = msg.key?.remoteJid
-    const recipientNumber = remoteJid?.replace('@s.whatsapp.net', '').replace(/\D/g, '')
-
     if (!recipientNumber) {
       console.error('[v0] Erro: número inválido')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
@@ -133,6 +148,25 @@ ${config.ai_style}`
       console.error('[v0] Erro ao enviar via Evolution:', await sendResponse.text())
     } else {
       console.log('[v0] Resposta enviada com sucesso')
+
+      // 11. Salvar mensagens no histórico
+      try {
+        await supabase.from('messages').insert([
+          {
+            phone_number: recipientNumber,
+            role: 'user',
+            content: texto
+          },
+          {
+            phone_number: recipientNumber,
+            role: 'assistant',
+            content: resposta
+          }
+        ])
+        console.log('[v0] Mensagens salvas no histórico')
+      } catch (error) {
+        console.error('[v0] Erro ao salvar histórico:', error)
+      }
     }
 
     return new Response(JSON.stringify({ success: true }), { status: 200 })
