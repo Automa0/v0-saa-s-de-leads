@@ -81,9 +81,16 @@ export async function POST(req: Request) {
     const fromMe = body?.data?.key?.fromMe
     const remoteJid = body?.data?.key?.remoteJid
 
-    // Só responder se não foi enviado pela própria instância
-    if (!fromMe || !msg) {
-      console.log('[v0] Ignorando mensagem: fromMe=', fromMe, 'msg=', msg)
+    // Ignorar mensagens enviadas pelo próprio sistema (fromMe === true)
+    // Processar apenas mensagens de clientes (fromMe === false)
+    if (fromMe === true) {
+      console.log('[v0] Ignorando mensagem própria (fromMe=true)')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    // Verificar se tem mensagem
+    if (!msg) {
+      console.log('[v0] Mensagem vazia, ignorando')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
