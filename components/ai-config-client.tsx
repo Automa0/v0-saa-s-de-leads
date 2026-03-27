@@ -31,8 +31,8 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
     prompt_personalizado: currentConfig?.prompt_personalizado || 'Voce e um especialista em vendas B2B.',
     palavras_proibidas: currentConfig?.palavras_proibidas?.join(', ') || '',
     ativo: currentConfig?.ativo ?? true,
-    delay_min: currentConfig?.delay_min || 1,
-    delay_max: currentConfig?.delay_max || 5,
+    delay_min: Number(currentConfig?.delay_min) || 1,
+    delay_max: Number(currentConfig?.delay_max) || 5,
   })
 
   const handleSave = async () => {
@@ -160,7 +160,7 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
                 type="number"
                 min="1"
                 max="60"
-                value={isNaN(formData.delay_min) ? '' : formData.delay_min}
+                value={String(formData.delay_min || 1)}
                 onChange={(e) => setFormData({ ...formData, delay_min: e.target.value === '' ? 1 : parseInt(e.target.value) || 1 })}
                 className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
@@ -173,7 +173,7 @@ export function AiConfigClient({ currentConfig, userId }: AiConfigClientProps) {
                 type="number"
                 min="1"
                 max="60"
-                value={isNaN(formData.delay_max) ? '' : formData.delay_max}
+                value={String(formData.delay_max || 5)}
                 onChange={(e) => setFormData({ ...formData, delay_max: e.target.value === '' ? 5 : parseInt(e.target.value) || 5 })}
                 className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />

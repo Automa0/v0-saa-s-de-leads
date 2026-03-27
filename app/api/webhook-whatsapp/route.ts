@@ -99,28 +99,33 @@ export async function POST(req: Request) {
     // Extrair número do remoteJid (formato: 5511999999999@s.whatsapp.net)
     const recipientNumber = remoteJid.replace('@s.whatsapp.net', '').replace(/\D/g, '')
     
-    // Buscar usuario pelo número (se tiver salvo com esse número como contact)
-    // Para este MVP, usamos a primeira configuração (pode ser melhorado depois)
+    // Buscar a primeira configuração da tabela config
     const supabase = await createClient()
 
-    const { data: configs } = await supabase
-      .from('ai_config')
+    const { data: configs, error: configError } = await supabase
+      .from('config')
       .select('*')
       .limit(1)
+
+    console.log('[v0] Query config result:', configs, 'error:', configError)
 
     const config = configs?.[0]
 
     if (!config) {
-      console.log('[v0] Nenhuma configuração de IA encontrada')
+      console.log('[v0] Nenhuma configuração de IA encontrada na tabela config')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    console.log('[v0] Usando configuração:', config.ai_model)
+    console.log('[v0] Configuração encontrada:', JSON.stringify(config))
 
-    // Gerar resposta com IA configurada
+    // Usar apenas OpenAI como modelo
+    const aiModel = 'openai'
+    const systemPrompt = config.ai_prompt || 'Você é um assistente de vendas.'
+
+    // Gerar resposta com OpenAI
     let resposta = ''
     try {
-      resposta = await callAI(msg, config.ai_model, config.system_prompt)
+      resposta = await callAI(msg, aiModel, systemPrompt)
     } catch (error) {
       console.error('[v0] Erro ao chamar IA:', error)
       return new Response(JSON.stringify({ success: true }), { status: 200 })
@@ -131,22 +136,10 @@ export async function POST(req: Request) {
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    // Validar contra palavras proibidas
-    if (config.forbidden_words && config.forbidden_words.length > 0) {
-      const containsForbidden = config.forbidden_words.some(word =>
-        resposta.toLowerCase().includes(word.toLowerCase())
-      )
-
-      if (containsForbidden) {
-        console.log('[v0] Resposta contém palavras proibidas, não enviando')
-        return new Response(JSON.stringify({ success: true }), { status: 200 })
-      }
-    }
-
     console.log('[v0] Resposta gerada:', resposta)
 
-    // Aplicar delay humanizado se ativado
-    if (config.humanized_delay && config.delay_min && config.delay_max) {
+    // Aplicar delay humanizado se configurado
+    if (config.delay_min && config.delay_max) {
       const delayMs = Math.random() * (config.delay_max * 1000 - config.delay_min * 1000) + config.delay_min * 1000
       console.log(`[v0] Aguardando ${Math.round(delayMs / 1000)}s antes de enviar...`)
       await sleep(delayMs)
