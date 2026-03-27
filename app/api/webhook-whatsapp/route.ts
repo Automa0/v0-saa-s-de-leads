@@ -7,20 +7,31 @@ async function sleep(ms: number) {
 async function callAI(
   message: string,
   model: string,
-  systemPrompt: string,
-  aiRules: string = '',
   aiInstruction: string = '',
-  aiStyle: string = ''
+  aiRules: string = '',
+  aiStyle: string = '',
+  conversationHistory: Array<{ role: string; content: string }> = []
 ): Promise<string> {
-  // Montar o prompt final com regras, instrução e estilo
-  const finalPrompt = [
-    aiRules ? `REGRAS RÍGIDAS (NUNCA quebrar estas regras):\n${aiRules}\n` : '',
-    aiInstruction ? `INSTRUÇÃO:\n${aiInstruction}\n` : '',
-    aiStyle ? `ESTILO DE COMUNICAÇÃO:\n${aiStyle}\n` : '',
-    systemPrompt
-  ].filter(Boolean).join('\n')
+  // Montar o system prompt exatamente conforme solicitado
+  const systemPrompt = `${aiInstruction}
+
+REGRAS IMPORTANTES:
+${aiRules}
+
+ESTILO:
+${aiStyle}`
+
+  console.log('[v0] System Prompt completo:\n', systemPrompt)
 
   if (model === 'openai') {
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      ...conversationHistory,
+      { role: 'user', content: message }
+    ]
+
+    console.log('[v0] Enviando para OpenAI com', conversationHistory.length, 'mensagens no histórico')
+
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -29,10 +40,7 @@ async function callAI(
       },
       body: JSON.stringify({
         model: 'gpt-4o-mini',
-        messages: [
-          { role: 'system', content: finalPrompt },
-          { role: 'user', content: message }
-        ],
+        messages,
         temperature: 0.7,
         max_tokens: 500
       })
@@ -51,14 +59,23 @@ async function callAI(
       body: JSON.stringify({
         model: 'claude-3-5-sonnet-20241022',
         max_tokens: 500,
-        system: finalPrompt,
-        messages: [{ role: 'user', content: message }]
+        system: systemPrompt,
+        messages: [
+          ...conversationHistory,
+          { role: 'user', content: message }
+        ]
       })
     })
 
     const data = await response.json()
     return data?.content?.[0]?.text || ''
   } else if (model === 'groq') {
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      ...conversationHistory,
+      { role: 'user', content: message }
+    ]
+
     const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -67,10 +84,7 @@ async function callAI(
       },
       body: JSON.stringify({
         model: 'mixtral-8x7b-32768',
-        messages: [
-          { role: 'system', content: finalPrompt },
-          { role: 'user', content: message }
-        ],
+        messages,
         temperature: 0.7,
         max_tokens: 500
       })
@@ -131,15 +145,33 @@ export async function POST(req: Request) {
 
     // Usar apenas OpenAI como modelo
     const aiModel = 'openai'
-    const systemPrompt = config.ai_prompt || 'Você é um assistente de vendas.'
+    const aiInstruction = config.ai_instruction || 'Você é um assistente de vendas profissional.'
     const aiRules = config.ai_rules || ''
-    const aiInstruction = config.ai_instruction || ''
     const aiStyle = config.ai_style || ''
 
-    // Gerar resposta com OpenAI (agora com regras, instrução e estilo)
+    // Buscar histórico de conversa das últimas 24 horas (últimas 10 mensagens)
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+    
+    const { data: previousMessages } = await supabase
+      .from('messages')
+      .select('role, content')
+      .eq('phone_number', recipientNumber)
+      .gte('created_at', twentyFourHoursAgo)
+      .order('created_at', { ascending: true })
+      .limit(10)
+
+    console.log('[v0] Histórico de conversas anteriores:', previousMessages?.length || 0)
+
+    // Converter histórico para formato de conversa
+    const conversationHistory = (previousMessages || []).map(msg => ({
+      role: msg.role,
+      content: msg.content
+    }))
+
+    // Gerar resposta com OpenAI (agora com histórico de conversa)
     let resposta = ''
     try {
-      resposta = await callAI(msg, aiModel, systemPrompt, aiRules, aiInstruction, aiStyle)
+      resposta = await callAI(msg, aiModel, aiInstruction, aiRules, aiStyle, conversationHistory)
     } catch (error) {
       console.error('[v0] Erro ao chamar IA:', error)
       return new Response(JSON.stringify({ success: true }), { status: 200 })
@@ -186,6 +218,25 @@ export async function POST(req: Request) {
       console.error('[v0] Erro ao enviar resposta via Evolution:', errorText)
     } else {
       console.log('[v0] Resposta enviada com sucesso para:', remoteJid)
+      
+      // Salvar ambas as mensagens no banco de dados
+      try {
+        await supabase.from('messages').insert([
+          {
+            phone_number: recipientNumber,
+            role: 'user',
+            content: msg
+          },
+          {
+            phone_number: recipientNumber,
+            role: 'assistant',
+            content: resposta
+          }
+        ])
+        console.log('[v0] Mensagens salvas no histórico')
+      } catch (error) {
+        console.error('[v0] Erro ao salvar mensagens no histórico:', error)
+      }
     }
 
     return new Response(JSON.stringify({ success: true }), {
