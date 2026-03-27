@@ -67,8 +67,18 @@ export async function POST(req: Request) {
         console.log('[v0] Buscando contexto de:', config.ai_context_url)
         const contextResponse = await fetch(config.ai_context_url, { method: 'GET' })
         if (contextResponse.ok) {
-          contextoExterno = await contextResponse.text()
-          console.log('[v0] Contexto obtido:', contextoExterno.substring(0, 200))
+          let html = await contextResponse.text()
+          // Extrair apenas texto útil (remover HTML, scripts, CSS)
+          html = html
+            .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '') // remover scripts
+            .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '') // remover css
+            .replace(/<[^>]+>/g, '') // remover tags HTML
+            .replace(/\s+/g, ' ') // remover espaços extras
+            .trim()
+            .substring(0, 500) // limitar a 500 caracteres
+          
+          contextoExterno = html
+          console.log('[v0] Contexto extraído:', contextoExterno)
         }
       } catch (error) {
         console.error('[v0] Erro ao buscar contexto externo:', error)
@@ -81,16 +91,24 @@ export async function POST(req: Request) {
 REGRAS IMPORTANTES:
 ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
 
-    // 6.1. Buscar histórico de conversa do usuário
+    // 6.1. Buscar histórico de conversa do usuário (últimas 20 mensagens)
     const remoteJid = key?.remoteJid
-    const recipientNumber = remoteJid?.replace('@s.whatsapp.net', '').replace(/\D/g, '')
+    const phoneNumber = remoteJid?.replace('@s.whatsapp.net', '').replace(/\D/g, '')
 
-    const { data: historicoMessages } = await supabase
+    console.log('[v0] Buscando histórico para phone:', phoneNumber)
+
+    const { data: historicoMessages, error: historyError } = await supabase
       .from('messages')
       .select('role, content')
-      .eq('phone_number', recipientNumber)
+      .eq('phone', phoneNumber)
       .order('created_at', { ascending: true })
-      .limit(10)
+      .limit(20)
+
+    if (historyError) {
+      console.error('[v0] Erro ao buscar histórico:', historyError)
+    }
+
+    console.log('[v0] Mensagens encontradas:', historicoMessages?.length || 0)
 
     // 6.2. Converter histórico para formato OpenAI
     const historicoFormatado = (historicoMessages || []).map(msg => ({
@@ -109,7 +127,7 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
 
     // 8. LOG OBRIGATÓRIO
     console.log('[v0] SYSTEM PROMPT:', systemPrompt)
-    console.log('[v0] MESSAGES FINAL:', JSON.stringify(messages, null, 2))
+    console.log('[IA] HISTÓRICO ENVIADO:', JSON.stringify(messages, null, 2))
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -138,7 +156,7 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
     console.log('[v0] RESPOSTA IA:', resposta)
 
     // 11. Enviar resposta para o WhatsApp
-    if (!recipientNumber) {
+    if (!phoneNumber) {
       console.error('[v0] Erro: número inválido')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
@@ -156,7 +174,7 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
           'apikey': evolutionApiKey || ''
         },
         body: JSON.stringify({
-          number: recipientNumber,
+          number: phoneNumber,
           text: resposta
         })
       }
@@ -171,12 +189,12 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
       try {
         await supabase.from('messages').insert([
           {
-            phone_number: recipientNumber,
+            phone: phoneNumber,
             role: 'user',
             content: texto
           },
           {
-            phone_number: recipientNumber,
+            phone: phoneNumber,
             role: 'assistant',
             content: resposta
           }
