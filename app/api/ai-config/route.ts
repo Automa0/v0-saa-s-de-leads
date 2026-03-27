@@ -14,68 +14,59 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     
     const {
-      user_id,
-      tipo_ia,
-      prompt_personalizado,
-      palavras_proibidas = [],
-      ativo = true,
+      ai_prompt,
       delay_min = 1,
       delay_max = 5,
+      ai_rules = '',
+      ai_instruction = '',
+      ai_style = '',
     } = body
 
-    // Validar que o usuario so pode atualizar sua propria config
-    if (user_id !== user.id) {
-      return NextResponse.json({ error: 'Nao autorizado' }, { status: 403 })
-    }
-
     // Validar dados
-    if (!tipo_ia || !prompt_personalizado) {
+    if (!ai_prompt) {
       return NextResponse.json(
-        { error: 'Modelo de IA e instrucao sao obrigatorios' },
+        { error: 'Instrucao da IA e obrigatoria' },
         { status: 400 }
       )
     }
 
-    // Verificar se ja existe config
-    const { data: existingConfig } = await supabase
-      .from('ai_config')
+    // Verificar se ja existe config (pega o primeiro registro)
+    const { data: existingConfigs } = await supabase
+      .from('config')
       .select('id')
-      .eq('user_id', user_id)
-      .single()
+      .limit(1)
+
+    const existingConfig = existingConfigs?.[0]
 
     let result
 
     if (existingConfig) {
       // Atualizar configuracao existente
       result = await supabase
-        .from('ai_config')
+        .from('config')
         .update({
-          tipo_ia,
-          prompt_personalizado,
-          palavras_proibidas,
-          ativo,
+          ai_prompt,
           delay_min,
           delay_max,
-          updated_at: new Date().toISOString(),
+          ai_rules,
+          ai_instruction,
+          ai_style,
         })
-        .eq('user_id', user_id)
+        .eq('id', existingConfig.id)
         .select()
-        .single()
     } else {
       // Criar nova configuracao
       result = await supabase
-        .from('ai_config')
+        .from('config')
         .insert({
-          user_id,
-          tipo_ia,
-          prompt_personalizado,
-          palavras_proibidas,
-          ativo,
+          ai_prompt,
           delay_min,
           delay_max,
+          ai_rules,
+          ai_instruction,
+          ai_style,
         })
         .select()
-        .single()
     }
 
     if (result.error) {
@@ -86,9 +77,11 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    console.log('[v0] Config salva:', result.data)
+
     return NextResponse.json({
       success: true,
-      config: result.data,
+      config: result.data?.[0] || result.data,
     })
   } catch (error) {
     console.error('[v0] Erro na rota de config:', error)
@@ -99,22 +92,19 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
     const supabase = await createClient()
-    
-    const { data: { user }, error: userError } = await supabase.auth.getUser()
-    if (userError || !user) {
-      return NextResponse.json({ error: 'Nao autenticado' }, { status: 401 })
-    }
 
-    const { data: config, error } = await supabase
-      .from('ai_config')
+    // Buscar a primeira config da tabela (sem filtros)
+    const { data: configs, error } = await supabase
+      .from('config')
       .select('*')
-      .eq('user_id', user.id)
-      .single()
+      .limit(1)
 
-    if (error && error.code !== 'PGRST116') {
+    console.log('[v0] CONFIG CARREGADA:', configs)
+
+    if (error) {
       console.error('[v0] Erro ao buscar config:', error)
       return NextResponse.json(
         { error: 'Erro ao buscar configuracoes' },
@@ -122,9 +112,11 @@ export async function GET(req: NextRequest) {
       )
     }
 
+    const config = configs?.[0] || null
+
     return NextResponse.json({
       success: true,
-      config: config || null,
+      config,
     })
   } catch (error) {
     console.error('[v0] Erro na rota GET de config:', error)

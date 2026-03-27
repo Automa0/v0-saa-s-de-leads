@@ -7,8 +7,19 @@ async function sleep(ms: number) {
 async function callAI(
   message: string,
   model: string,
-  systemPrompt: string
+  systemPrompt: string,
+  aiRules: string = '',
+  aiInstruction: string = '',
+  aiStyle: string = ''
 ): Promise<string> {
+  // Montar o prompt final com regras, instrução e estilo
+  const finalPrompt = [
+    aiRules ? `REGRAS RÍGIDAS (NUNCA quebrar estas regras):\n${aiRules}\n` : '',
+    aiInstruction ? `INSTRUÇÃO:\n${aiInstruction}\n` : '',
+    aiStyle ? `ESTILO DE COMUNICAÇÃO:\n${aiStyle}\n` : '',
+    systemPrompt
+  ].filter(Boolean).join('\n')
+
   if (model === 'openai') {
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
@@ -19,7 +30,7 @@ async function callAI(
       body: JSON.stringify({
         model: 'gpt-4o-mini',
         messages: [
-          { role: 'system', content: systemPrompt },
+          { role: 'system', content: finalPrompt },
           { role: 'user', content: message }
         ],
         temperature: 0.7,
@@ -40,7 +51,7 @@ async function callAI(
       body: JSON.stringify({
         model: 'claude-3-5-sonnet-20241022',
         max_tokens: 500,
-        system: systemPrompt,
+        system: finalPrompt,
         messages: [{ role: 'user', content: message }]
       })
     })
@@ -57,7 +68,7 @@ async function callAI(
       body: JSON.stringify({
         model: 'mixtral-8x7b-32768',
         messages: [
-          { role: 'system', content: systemPrompt },
+          { role: 'system', content: finalPrompt },
           { role: 'user', content: message }
         ],
         temperature: 0.7,
@@ -121,11 +132,14 @@ export async function POST(req: Request) {
     // Usar apenas OpenAI como modelo
     const aiModel = 'openai'
     const systemPrompt = config.ai_prompt || 'Você é um assistente de vendas.'
+    const aiRules = config.ai_rules || ''
+    const aiInstruction = config.ai_instruction || ''
+    const aiStyle = config.ai_style || ''
 
-    // Gerar resposta com OpenAI
+    // Gerar resposta com OpenAI (agora com regras, instrução e estilo)
     let resposta = ''
     try {
-      resposta = await callAI(msg, aiModel, systemPrompt)
+      resposta = await callAI(msg, aiModel, systemPrompt, aiRules, aiInstruction, aiStyle)
     } catch (error) {
       console.error('[v0] Erro ao chamar IA:', error)
       return new Response(JSON.stringify({ success: true }), { status: 200 })
