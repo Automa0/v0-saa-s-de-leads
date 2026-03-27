@@ -113,35 +113,38 @@ export async function POST(req: Request) {
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    // Verificar se tem mensagem
-    if (!msg) {
+    // Verificar se tem mensagem e se não está vazia
+    if (!msg || msg.trim() === '') {
       console.log('[v0] Mensagem vazia, ignorando')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    console.log('[v0] Processando mensagem de:', remoteJid)
+    console.log('[v0] Processando mensagem de:', remoteJid, 'Conteúdo:', msg)
 
     // Extrair número do remoteJid (formato: 5511999999999@s.whatsapp.net)
     const recipientNumber = remoteJid.replace('@s.whatsapp.net', '').replace(/\D/g, '')
     
-    // Buscar a primeira configuração da tabela config
+    // Buscar a primeira configuração da tabela config usando .single()
     const supabase = await createClient()
 
-    const { data: configs, error: configError } = await supabase
+    const { data: config, error: configError } = await supabase
       .from('config')
       .select('*')
       .limit(1)
+      .single()
 
-    console.log('[v0] Query config result:', configs, 'error:', configError)
-
-    const config = configs?.[0]
+    console.log('[v0] Query config result:', config)
+    if (configError) console.log('[v0] Config error:', configError)
 
     if (!config) {
       console.log('[v0] Nenhuma configuração de IA encontrada na tabela config')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    console.log('[v0] Configuração encontrada:', JSON.stringify(config))
+    console.log('[v0] Configuração encontrada')
+    console.log('[v0] AI Instruction:', config.ai_instruction)
+    console.log('[v0] AI Rules:', config.ai_rules)
+    console.log('[v0] AI Style:', config.ai_style)
 
     // Usar apenas OpenAI como modelo
     const aiModel = 'openai'
@@ -152,26 +155,36 @@ export async function POST(req: Request) {
     // Buscar histórico de conversa das últimas 24 horas (últimas 10 mensagens)
     const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
     
-    const { data: previousMessages } = await supabase
+    const { data: history, error: historyError } = await supabase
       .from('messages')
-      .select('role, content')
+      .select('*')
       .eq('phone_number', recipientNumber)
       .gte('created_at', twentyFourHoursAgo)
       .order('created_at', { ascending: true })
       .limit(10)
 
-    console.log('[v0] Histórico de conversas anteriores:', previousMessages?.length || 0)
+    console.log('[v0] Histórico encontrado:', history?.length || 0, 'mensagens')
+    if (historyError) console.log('[v0] History error:', historyError)
 
     // Converter histórico para formato de conversa
-    const conversationHistory = (previousMessages || []).map(msg => ({
+    const conversationHistory = (history || []).map(msg => ({
       role: msg.role,
       content: msg.content
     }))
 
+    console.log('[v0] FINAL MESSAGES ARRAY:')
+    console.log('[v0] - System prompt: OK')
+    console.log('[v0] - History messages:', conversationHistory.length)
+    console.log('[v0] - User message: OK')
+
     // Gerar resposta com OpenAI (agora com histórico de conversa)
     let resposta = ''
     try {
+      console.log('[v0] Chamando IA com:')
+      console.log('[v0] - Mensagem:', msg)
+      console.log('[v0] - Histórico:', conversationHistory.length, 'mensagens')
       resposta = await callAI(msg, aiModel, aiInstruction, aiRules, aiStyle, conversationHistory)
+      console.log('[v0] Resposta recebida:', resposta)
     } catch (error) {
       console.error('[v0] Erro ao chamar IA:', error)
       return new Response(JSON.stringify({ success: true }), { status: 200 })
