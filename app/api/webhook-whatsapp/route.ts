@@ -16,24 +16,28 @@ export async function POST(req: Request) {
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    // 2. Extrair mensagem corretamente
-    const msg = body?.data?.messages?.[0]
-    
-    if (!msg) {
-      console.log('[v0] Ignorado: mensagem não existe')
+    // 2. Extrair dados do payload (formato Evolution API: data.message direto)
+    const data = body?.data
+    const key = data?.key
+    const message = data?.message
+
+    if (!message) {
+      console.log('[v0] Ignorado: data.message não existe')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
     // Ignorar se fromMe === true
-    if (msg.key?.fromMe === true) {
+    if (key?.fromMe === true) {
       console.log('[v0] Ignorado: mensagem própria (fromMe=true)')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    // 3. Extrair texto de conversation ou extendedTextMessage?.text
+    // 3. Extrair texto de múltiplas fontes possíveis
     const texto =
-      msg.message?.conversation ||
-      msg.message?.extendedTextMessage?.text
+      message?.conversation ||
+      message?.extendedTextMessage?.text ||
+      message?.imageMessage?.caption ||
+      message?.videoMessage?.caption
 
     // Ignorar se não tiver texto
     if (!texto || texto.trim() === '') {
@@ -41,7 +45,7 @@ export async function POST(req: Request) {
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    console.log('[v0] Mensagem recebida:', texto)
+    console.log('[v0] TEXTO RECEBIDO:', texto)
 
     // 4. Buscar configuração no banco
     const supabase = await createClient()
@@ -66,7 +70,7 @@ ESTILO:
 ${config.ai_style}`
 
     // 5.1. Buscar histórico de conversa do usuário
-    const remoteJid = msg.key?.remoteJid
+    const remoteJid = key?.remoteJid
     const recipientNumber = remoteJid?.replace('@s.whatsapp.net', '').replace(/\D/g, '')
 
     const { data: historicoMessages } = await supabase
