@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
       delay_max = 5,
       ai_rules = '',
       ai_instruction = '',
-      ai_style = '',
+      ai_context_url = '',
     } = body
 
     // Validar dados
@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
           delay_max,
           ai_rules,
           ai_instruction,
-          ai_style,
+          ai_context_url,
         })
         .eq('id', existingConfig.id)
         .select()
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
           delay_max,
           ai_rules,
           ai_instruction,
-          ai_style,
+          ai_context_url,
         })
         .select()
     }
