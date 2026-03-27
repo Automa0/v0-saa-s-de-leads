@@ -8,6 +8,9 @@ interface Config {
   ai_prompt: string
   delay_min: number
   delay_max: number
+  ai_rules?: string
+  ai_instruction?: string
+  ai_style?: string
 }
 
 interface AiConfigClientProps {
@@ -20,9 +23,12 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
   const [error, setError] = useState<string | null>(null)
 
   const [formData, setFormData] = useState({
-    ai_prompt: currentConfig?.ai_prompt || 'Voce e um especialista em vendas B2B.',
+    ai_prompt: currentConfig?.ai_prompt || 'Você é um especialista em vendas B2B.',
     delay_min: Number(currentConfig?.delay_min) || 1,
     delay_max: Number(currentConfig?.delay_max) || 5,
+    ai_rules: currentConfig?.ai_rules || '',
+    ai_instruction: currentConfig?.ai_instruction || 'Você é um assistente de vendas profissional.',
+    ai_style: currentConfig?.ai_style || 'Comunicação clara, profissional e amigável',
   })
 
   const handleSave = async () => {
@@ -95,6 +101,51 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
           <p className="text-xs text-slate-500 mt-1">Este prompt sera enviado a IA para orientar como ela responde</p>
         </div>
 
+        {/* Regras (o que a IA NÃO pode falar) */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-900 mb-2">
+            Regras (o que a IA NÃO pode falar)
+          </label>
+          <textarea
+            value={formData.ai_rules}
+            onChange={(e) => setFormData({ ...formData, ai_rules: e.target.value })}
+            rows={3}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+            placeholder="Ex: Nunca fale sobre política, religião ou dados confidenciais..."
+          />
+          <p className="text-xs text-slate-500 mt-1">Regras rígidas que a IA NUNCA deve quebrar (máxima prioridade)</p>
+        </div>
+
+        {/* Instrução da IA */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-900 mb-2">
+            Instrução da IA (comportamento e objetivo)
+          </label>
+          <textarea
+            value={formData.ai_instruction}
+            onChange={(e) => setFormData({ ...formData, ai_instruction: e.target.value })}
+            rows={3}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+            placeholder="Ex: Seu objetivo é qualificar leads e agendar demonstrações de produto..."
+          />
+          <p className="text-xs text-slate-500 mt-1">Define o comportamento, objetivo e contexto da IA</p>
+        </div>
+
+        {/* Estilo da IA */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-900 mb-2">
+            Estilo da IA (forma de resposta)
+          </label>
+          <textarea
+            value={formData.ai_style}
+            onChange={(e) => setFormData({ ...formData, ai_style: e.target.value })}
+            rows={3}
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+            placeholder="Ex: Comunicação clara, profissional, amigável e direta. Use emojis ocasionais..."
+          />
+          <p className="text-xs text-slate-500 mt-1">Define como a IA se comunica com os usuários</p>
+        </div>
+
         {/* Comportamento Humanizado */}
         <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 space-y-4">
           <h4 className="font-semibold text-sm text-slate-900">Delay Humanizado</h4>
@@ -108,7 +159,7 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
                 type="number"
                 min="1"
                 max="60"
-                value={String(formData.delay_min || 1)}
+                value={formData.delay_min || 1}
                 onChange={(e) => setFormData({ ...formData, delay_min: e.target.value === '' ? 1 : parseInt(e.target.value) || 1 })}
                 className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
@@ -121,7 +172,7 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
                 type="number"
                 min="1"
                 max="60"
-                value={String(formData.delay_max || 5)}
+                value={formData.delay_max || 5}
                 onChange={(e) => setFormData({ ...formData, delay_max: e.target.value === '' ? 5 : parseInt(e.target.value) || 5 })}
                 className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
