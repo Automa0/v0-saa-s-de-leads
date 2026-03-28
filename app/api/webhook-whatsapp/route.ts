@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { splitMessage, getRandomDelay, sendMessageWithDelay } from '@/lib/message-utils.server'
+import { splitMessage, getRandomDelay, sendMessage, sleep } from '@/lib/message-utils.server'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(req: Request) {
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
     const supabase = await createClient()
     const { data: config, error: configError } = await supabase
       .from('config')
-      .select('ai_instruction, ai_rules, ai_context_url, delay_min, delay_max, split_messages, max_message_parts, typing_min, typing_max')
+      .select('ai_instruction, ai_rules, ai_context_url, delay_min, delay_max, split_messages, max_message_parts')
       .limit(1)
       .single()
 
@@ -168,45 +168,48 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
     const maxParts = config.max_message_parts || 3
     const messageParts = shouldSplit ? splitMessage(resposta, maxParts) : [resposta]
 
-    console.log('[v0] Divisão de mensagens:', messageParts.length, 'partes')
+    console.log(`[v0] Dividiu resposta em ${messageParts.length} parte(s)`)
 
-    // 11.2. Enviar cada parte com delay natural
+    // 11.2. Enviar cada parte sequencialmente com delay
     for (let i = 0; i < messageParts.length; i++) {
       const parte = messageParts[i]
-
-      // Calcular delay aleatório (simula leitura + resposta do usuário)
+      
+      // CALCULAR DELAY ANTES DE ENVIAR (INCLUSIVE PARA PRIMEIRA MENSAGEM)
       const delayMin = config.delay_min || 15
       const delayMax = config.delay_max || 25
       const delayMs = getRandomDelay(delayMin, delayMax)
 
-      console.log(`[v0] Parte ${i + 1}/${messageParts.length}: aguardando ${delayMs}ms antes de enviar`)
+      console.log(`[v0] Parte ${i + 1}/${messageParts.length}: aguardando ${delayMs}ms (${delayMs / 1000}s)...`)
+      
+      // AGUARDAR O DELAY
+      await sleep(delayMs)
 
-      // Enviar mensagem com delay
-      const success = await sendMessageWithDelay(
+      // ENVIAR MENSAGEM
+      console.log(`[v0] Enviando parte ${i + 1}/${messageParts.length}: "${parte.substring(0, 50)}..."`)
+      const success = await sendMessage(
         phoneNumber,
         parte,
-        delayMs,
         evolutionUrl,
         evolutionInstance,
         evolutionApiKey
       )
 
       if (!success) {
-        console.error(`[v0] Erro ao enviar parte ${i + 1}`)
-        return new Response(JSON.stringify({ success: false }), { status: 500 })
+        console.error(`[v0] FALHA ao enviar parte ${i + 1}`)
+        // NÃO PARAR - CONTINUAR COM PRÓXIMAS PARTES
+      } else {
+        console.log(`[v0] Parte ${i + 1} enviada com sucesso`)
       }
 
-      console.log(`[v0] Parte ${i + 1} enviada com sucesso`)
-
-      // Aguardar entre partes (evitar rate limit)
+      // AGUARDAR ENTRE PARTES (EVITAR RATE LIMIT)
       if (i < messageParts.length - 1) {
-        const betweenPartDelay = getRandomDelay(2, 4)
-        console.log(`[v0] Aguardando ${betweenPartDelay}ms entre partes`)
-        await new Promise(resolve => setTimeout(resolve, betweenPartDelay))
+        const betweenDelayMs = getRandomDelay(2, 4)
+        console.log(`[v0] Aguardando ${betweenDelayMs}ms entre partes...`)
+        await sleep(betweenDelayMs)
       }
     }
 
-    console.log('[v0] Todas as partes enviadas com sucesso')
+    console.log('[v0] Todas as partes foram processadas')
 
       // 12. Salvar mensagens no histórico
       try {

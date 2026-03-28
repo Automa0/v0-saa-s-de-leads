@@ -1,27 +1,25 @@
 // Função para dividir mensagem longa em múltiplas partes
 export function splitMessage(text: string, maxParts: number = 3): string[] {
-  if (!text || text.length < 1000) return [text]
+  if (!text || text.length < 800) return [text]
 
   const parts: string[] = []
-  const sentences = text.split(/(?<=[.!?])\s+/)
+  
+  // Dividir por parágrafo primeiro
+  const paragraphs = text.split('\n\n').filter(p => p.trim())
   
   let currentPart = ''
   let partCount = 0
 
-  for (const sentence of sentences) {
-    if (partCount >= maxParts) {
-      if (currentPart) parts.push(currentPart.trim())
-      break
-    }
+  for (const paragraph of paragraphs) {
+    if (partCount >= maxParts) break
 
-    if ((currentPart + ' ' + sentence).length > 1000) {
-      if (currentPart) {
-        parts.push(currentPart.trim())
-        partCount++
-      }
-      currentPart = sentence
+    // Se adicionando este parágrafo ultrapassaria 800 caracteres
+    if (currentPart && (currentPart + '\n\n' + paragraph).length > 800) {
+      parts.push(currentPart.trim())
+      currentPart = paragraph
+      partCount++
     } else {
-      currentPart += (currentPart ? ' ' : '') + sentence
+      currentPart += (currentPart ? '\n\n' : '') + paragraph
     }
   }
 
@@ -32,35 +30,46 @@ export function splitMessage(text: string, maxParts: number = 3): string[] {
   return parts.length > 0 ? parts : [text]
 }
 
-// Função para gerar delay aleatório
+// Função para gerar delay aleatório em milissegundos
 export function getRandomDelay(minSeconds: number, maxSeconds: number): number {
-  return Math.floor(Math.random() * (maxSeconds - minSeconds + 1) + minSeconds) * 1000
+  const randomSeconds = Math.floor(Math.random() * (maxSeconds - minSeconds + 1) + minSeconds)
+  return randomSeconds * 1000
 }
 
-// Função para enviar mensagem com delay
-export async function sendMessageWithDelay(
+// Função para enviar mensagem (sem delay - delay é aplicado antes)
+export async function sendMessage(
   phoneNumber: string,
   text: string,
-  delayMs: number,
   evolutionUrl: string,
   evolutionInstance: string,
   evolutionApiKey: string
-) {
-  if (delayMs > 0) {
-    await new Promise(resolve => setTimeout(resolve, delayMs))
-  }
-
-  const response = await fetch(`${evolutionUrl}/message/sendText/${evolutionInstance}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'apikey': evolutionApiKey || ''
-    },
-    body: JSON.stringify({
-      number: phoneNumber,
-      text
+): Promise<boolean> {
+  try {
+    const response = await fetch(`${evolutionUrl}/message/sendText/${evolutionInstance}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': evolutionApiKey || ''
+      },
+      body: JSON.stringify({
+        number: phoneNumber,
+        text
+      })
     })
-  })
 
-  return response.ok
+    if (!response.ok) {
+      console.error('[v0] Erro ao enviar mensagem:', response.status, response.statusText)
+      return false
+    }
+
+    return true
+  } catch (error) {
+    console.error('[v0] Erro na requisição:', error)
+    return false
+  }
+}
+
+// Função auxiliar para aguardar
+export function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms))
 }
