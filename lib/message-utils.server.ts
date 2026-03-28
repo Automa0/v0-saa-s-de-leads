@@ -30,9 +30,12 @@ export function splitMessage(text: string, maxParts: number = 3): string[] {
   return parts.length > 0 ? parts : [text]
 }
 
-// Função para gerar delay aleatório em milissegundos (20-40s por padrão)
-export function getRandomDelay(minSeconds: number, maxSeconds: number): number {
-  const randomSeconds = Math.floor(Math.random() * (maxSeconds - minSeconds + 1) + minSeconds)
+// Função para gerar delay aleatório CURTO em milissegundos (2-5 segundos MAX)
+export function getRandomDelay(minSeconds: number = 2, maxSeconds: number = 5): number {
+  // Garante que sempre usa limites curtos (2-5s) para evitar timeout no Vercel
+  const limitedMin = Math.min(minSeconds, 5)
+  const limitedMax = Math.min(maxSeconds, 5)
+  const randomSeconds = Math.floor(Math.random() * (limitedMax - limitedMin + 1) + limitedMin)
   return randomSeconds * 1000
 }
 
@@ -79,11 +82,11 @@ export async function sendTypingStatus(
   }
 }
 
-// Função para calcular tempo de digitação proporcional ao tamanho da mensagem
+// Função para calcular tempo de digitação CURTO (1-3s proporcional ao tamanho)
 export function getTypingDurationMs(messageText: string): number {
-  // Aproximadamente 40 caracteres por segundo (digitação normal)
-  const baseSpeedCharsPerSecond = 40
-  const seconds = Math.max(3, Math.ceil(messageText.length / baseSpeedCharsPerSecond))
+  // Tempo curto: 1-3 segundos proporcional ao tamanho
+  // 100 chars = 1s, 300 chars = 3s
+  const seconds = Math.min(3, Math.max(1, Math.ceil(messageText.length / 100)))
   return seconds * 1000
 }
 

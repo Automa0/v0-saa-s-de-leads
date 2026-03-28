@@ -170,42 +170,37 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
 
     console.log(`[v0] Dividiu resposta em ${messageParts.length} parte(s)`)
 
-    // 11.2. ENVIAR CADA PARTE SEQUENCIALMENTE COM DIGITAÇÃO E DELAY
-    console.log(`[v0] COMEÇANDO ENVIO: ${messageParts.length} parte(s) para +${phoneNumber}`)
+    // 11.2. ENVIAR CADA PARTE SEQUENCIALMENTE COM DIGITAÇÃO E DELAY CURTO
+    console.log(`[v0] ✓ INICIANDO ENVIO: ${messageParts.length} parte(s) para +${phoneNumber}`)
+    
+    let sentCount = 0
+    let errorCount = 0
     
     for (let i = 0; i < messageParts.length; i++) {
       const parte = messageParts[i]
       const nParte = i + 1
       
       try {
-        // 11.2.1. GERAR DELAY ALEATÓRIO (20-40 segundos)
-        const delayMin = 20
-        const delayMax = 40
-        const delayMs = getRandomDelay(delayMin, delayMax)
+        // 11.2.1. GERAR DELAY CURTO ALEATÓRIO (2-5 segundos)
+        const delayMs = getRandomDelay(2, 5)
         const delaySecs = (delayMs / 1000).toFixed(1)
         
-        console.log(`[v0] ┌─ PARTE ${nParte}/${messageParts.length}`)
-        console.log(`[v0] │  Tamanho: ${parte.length} caracteres`)
-        console.log(`[v0] │  Aguardando ${delaySecs}s antes de responder...`)
-        
-        // AGUARDAR DELAY HUMANIZADO
+        console.log(`[v0] [${nParte}/${messageParts.length}] Aguardando ${delaySecs}s...`)
         await sleep(delayMs)
-        
-        console.log(`[v0] │  Delay concluído, enviando presença...`)
         
         // 11.2.2. ENVIAR STATUS "DIGITANDO"
         const typingDurationMs = getTypingDurationMs(parte)
         const typingSecs = (typingDurationMs / 1000).toFixed(1)
         
+        console.log(`[v0] [${nParte}/${messageParts.length}] Enviando presença "composing"`)
         await sendTypingStatus(phoneNumber, evolutionUrl, evolutionInstance, evolutionApiKey, 'composing')
         
-        console.log(`[v0] │  Simulando digitação por ${typingSecs}s...`)
-        
-        // 11.2.3. AGUARDAR TEMPO PROPORCIONAL AO TAMANHO DA MENSAGEM
+        // 11.2.3. AGUARDAR DIGITAÇÃO CURTA (1-3s proporcional)
+        console.log(`[v0] [${nParte}/${messageParts.length}] Digitando por ${typingSecs}s...`)
         await sleep(typingDurationMs)
         
         // 11.2.4. ENVIAR MENSAGEM
-        console.log(`[v0] │  Enviando mensagem: "${parte.substring(0, 60)}${parte.length > 60 ? '...' : ''}"`)
+        console.log(`[v0] [${nParte}/${messageParts.length}] ENVIANDO: "${parte.substring(0, 60)}${parte.length > 60 ? '...' : ''}"`)
         const success = await sendMessage(
           phoneNumber,
           parte,
@@ -215,31 +210,31 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
         )
         
         if (success) {
-          console.log(`[v0] │  ✓ Parte ${nParte} enviada com sucesso`)
+          console.log(`[v0] [${nParte}/${messageParts.length}] ✓ ENVIADA COM SUCESSO`)
+          sentCount++
         } else {
-          console.error(`[v0] │  ✗ ERRO ao enviar parte ${nParte}, continuando...`)
+          console.error(`[v0] [${nParte}/${messageParts.length}] ✗ ERRO no envio, continuando...`)
+          errorCount++
         }
         
         // 11.2.5. PARAR DIGITAÇÃO
         await sendTypingStatus(phoneNumber, evolutionUrl, evolutionInstance, evolutionApiKey, 'paused')
         
-        console.log(`[v0] └─ Parte ${nParte} processada\n`)
-        
-        // 11.2.6. AGUARDAR ENTRE PARTES PARA EVITAR RATE LIMIT
+        // 11.2.6. AGUARDAR ENTRE PARTES PARA EVITAR RATE LIMIT (1-2s)
         if (i < messageParts.length - 1) {
-          const betweenDelayMs = getRandomDelay(3, 6)
+          const betweenDelayMs = getRandomDelay(1, 2)
           const betweenSecs = (betweenDelayMs / 1000).toFixed(1)
           console.log(`[v0] Aguardando ${betweenSecs}s entre partes...`)
           await sleep(betweenDelayMs)
         }
         
       } catch (error) {
-        console.error(`[v0] ERRO CRÍTICO na parte ${nParte}: ${error}`)
-        // NÃO PARAR - CONTINUAR COM PRÓXIMAS PARTES
+        console.error(`[v0] [${nParte}/${messageParts.length}] ERRO CRÍTICO: ${error}`)
+        errorCount++
       }
     }
     
-    console.log(`[v0] ✓ FLUXO COMPLETO: Todas as ${messageParts.length} partes foram processadas`)
+    console.log(`[v0] ✓ FLUXO COMPLETO: ${sentCount}/${messageParts.length} mensagens enviadas, ${errorCount} erro(s)`)
 
       // 12. Salvar mensagens no histórico
       try {
