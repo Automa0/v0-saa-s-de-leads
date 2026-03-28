@@ -86,6 +86,17 @@ export async function POST(req: Request) {
     // 6. Montar system prompt
     const systemPrompt = `${config.ai_instruction}
 
+FORMATAÇÃO DE RESPOSTA (OBRIGATÓRIO):
+- Se sua resposta tiver mais de 2 frases, SEPARE em parágrafos diferentes usando quebra de linha dupla
+- Cada ideia ou tópico deve ser um parágrafo separado
+- Exemplo correto:
+  "Opa, entendi perfeitamente o que você precisa!
+
+  O sistema faz exatamente isso, controla suas ordens de serviço de forma simples.
+
+  Quer fazer um teste grátis pra ver como funciona?"
+- Isso facilita a leitura e deixa a conversa mais natural
+
 REGRAS IMPORTANTES:
 ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
 
