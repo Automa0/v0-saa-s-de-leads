@@ -11,6 +11,10 @@ interface Config {
   ai_rules?: string
   ai_instruction?: string
   ai_context_url?: string
+  split_messages?: boolean
+  max_message_parts?: number
+  typing_min?: number
+  typing_max?: number
 }
 
 interface AiConfigClientProps {
@@ -29,6 +33,10 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
     ai_rules: currentConfig?.ai_rules || '',
     ai_instruction: currentConfig?.ai_instruction || 'Você é um assistente de vendas profissional.',
     ai_context_url: currentConfig?.ai_context_url || '',
+    split_messages: currentConfig?.split_messages ?? true,
+    max_message_parts: Number(currentConfig?.max_message_parts) || 3,
+    typing_min: Number(currentConfig?.typing_min) || 15,
+    typing_max: Number(currentConfig?.typing_max) || 25,
   })
 
   const handleSave = async () => {
@@ -148,40 +156,110 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
 
         {/* Comportamento Humanizado */}
         <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 space-y-4">
-          <h4 className="font-semibold text-sm text-slate-900">Delay Humanizado</h4>
+          <h4 className="font-semibold text-sm text-slate-900">Comportamento Humanizado</h4>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Delay Minimo (seg)
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="60"
-                value={formData.delay_min || 1}
-                onChange={(e) => setFormData({ ...formData, delay_min: e.target.value === '' ? 1 : parseInt(e.target.value) || 1 })}
-                className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+          {/* Delay entre respostas */}
+          <div>
+            <h5 className="text-xs font-semibold text-slate-800 mb-3">Delay entre respostas</h5>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Minimo (seg)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="60"
+                  value={formData.delay_min || 1}
+                  onChange={(e) => setFormData({ ...formData, delay_min: e.target.value === '' ? 1 : parseInt(e.target.value) || 1 })}
+                  className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Maximo (seg)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="60"
+                  value={formData.delay_max || 5}
+                  onChange={(e) => setFormData({ ...formData, delay_max: e.target.value === '' ? 5 : parseInt(e.target.value) || 5 })}
+                  className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Delay Maximo (seg)
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="60"
-                value={formData.delay_max || 5}
-                onChange={(e) => setFormData({ ...formData, delay_max: e.target.value === '' ? 5 : parseInt(e.target.value) || 5 })}
-                className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
+            <p className="text-xs text-slate-600 mt-2">
+              Aguardara entre {formData.delay_min} e {formData.delay_max} segundos antes de responder
+            </p>
           </div>
 
-          <p className="text-xs text-slate-600">
-            Aguardara entre {formData.delay_min} e {formData.delay_max} segundos antes de responder, simulando comportamento humano
-          </p>
+          {/* Simulacao de digitacao */}
+          <div className="border-t border-slate-300 pt-4">
+            <h5 className="text-xs font-semibold text-slate-800 mb-3">Simulação de digitação</h5>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Minimo (seg)
+                </label>
+                <input
+                  type="number"
+                  min="5"
+                  max="60"
+                  value={formData.typing_min || 15}
+                  onChange={(e) => setFormData({ ...formData, typing_min: e.target.value === '' ? 15 : parseInt(e.target.value) || 15 })}
+                  className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Maximo (seg)
+                </label>
+                <input
+                  type="number"
+                  min="5"
+                  max="60"
+                  value={formData.typing_max || 25}
+                  onChange={(e) => setFormData({ ...formData, typing_max: e.target.value === '' ? 25 : parseInt(e.target.value) || 25 })}
+                  className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+            <p className="text-xs text-slate-600 mt-2">
+              Mostrara digitação por {formData.typing_min} a {formData.typing_max} segundos antes de cada mensagem
+            </p>
+          </div>
+
+          {/* Divisão de mensagens */}
+          <div className="border-t border-slate-300 pt-4">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={formData.split_messages}
+                onChange={(e) => setFormData({ ...formData, split_messages: e.target.checked })}
+                className="rounded w-4 h-4 text-blue-600 focus:ring-2 focus:ring-blue-500"
+              />
+              <span className="text-xs font-semibold text-slate-800">Dividir mensagens longas</span>
+            </label>
+            {formData.split_messages && (
+              <div className="mt-3">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Maximo de partes por mensagem
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="5"
+                  value={formData.max_message_parts || 3}
+                  onChange={(e) => setFormData({ ...formData, max_message_parts: e.target.value === '' ? 3 : parseInt(e.target.value) || 3 })}
+                  className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <p className="text-xs text-slate-600 mt-2">
+                  Dividira respostas longas em ate {formData.max_message_parts} mensagens separadas
+                </p>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Botao Salvar */}
