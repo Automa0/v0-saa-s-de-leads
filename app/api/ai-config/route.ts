@@ -15,15 +15,13 @@ export async function POST(req: NextRequest) {
     
     const {
       ai_prompt,
-      delay_min = 1,
-      delay_max = 5,
+      delay_min = 15,
+      delay_max = 25,
       ai_rules = '',
       ai_instruction = '',
       ai_context_url = '',
       split_messages = true,
       max_message_parts = 3,
-      typing_min = 15,
-      typing_max = 25,
     } = body
 
     // Validar dados
@@ -57,8 +55,6 @@ export async function POST(req: NextRequest) {
           ai_context_url,
           split_messages,
           max_message_parts,
-          typing_min,
-          typing_max,
         })
         .eq('id', existingConfig.id)
         .select()
@@ -75,8 +71,6 @@ export async function POST(req: NextRequest) {
           ai_context_url,
           split_messages,
           max_message_parts,
-          typing_min,
-          typing_max,
         })
         .select()
     }
