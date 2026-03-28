@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { splitMessage, getRandomDelay, sendMessageWithDelay } from '@/lib/message-utils.server'
+import { splitMessage, getRandomDelay, sendMessage, sleep, sendTypingStatus, getTypingDurationMs } from '@/lib/message-utils.server'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(req: Request) {
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
     const supabase = await createClient()
     const { data: config, error: configError } = await supabase
       .from('config')
-      .select('ai_instruction, ai_rules, ai_context_url, delay_min, delay_max, split_messages, max_message_parts, typing_min, typing_max')
+      .select('ai_instruction, ai_rules, ai_context_url, delay_min, delay_max, split_messages, max_message_parts')
       .limit(1)
       .single()
 
@@ -168,45 +168,73 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
     const maxParts = config.max_message_parts || 3
     const messageParts = shouldSplit ? splitMessage(resposta, maxParts) : [resposta]
 
-    console.log('[v0] Divisão de mensagens:', messageParts.length, 'partes')
+    console.log(`[v0] Dividiu resposta em ${messageParts.length} parte(s)`)
 
-    // 11.2. Enviar cada parte com delay natural
+    // 11.2. ENVIAR CADA PARTE SEQUENCIALMENTE COM DIGITAÇÃO E DELAY CURTO
+    console.log(`[v0] ✓ INICIANDO ENVIO: ${messageParts.length} parte(s) para +${phoneNumber}`)
+    
+    let sentCount = 0
+    let errorCount = 0
+    
     for (let i = 0; i < messageParts.length; i++) {
       const parte = messageParts[i]
-
-      // Calcular delay aleatório (simula leitura + resposta do usuário)
-      const delayMin = config.delay_min || 15
-      const delayMax = config.delay_max || 25
-      const delayMs = getRandomDelay(delayMin, delayMax)
-
-      console.log(`[v0] Parte ${i + 1}/${messageParts.length}: aguardando ${delayMs}ms antes de enviar`)
-
-      // Enviar mensagem com delay
-      const success = await sendMessageWithDelay(
-        phoneNumber,
-        parte,
-        delayMs,
-        evolutionUrl,
-        evolutionInstance,
-        evolutionApiKey
-      )
-
-      if (!success) {
-        console.error(`[v0] Erro ao enviar parte ${i + 1}`)
-        return new Response(JSON.stringify({ success: false }), { status: 500 })
-      }
-
-      console.log(`[v0] Parte ${i + 1} enviada com sucesso`)
-
-      // Aguardar entre partes (evitar rate limit)
-      if (i < messageParts.length - 1) {
-        const betweenPartDelay = getRandomDelay(2, 4)
-        console.log(`[v0] Aguardando ${betweenPartDelay}ms entre partes`)
-        await new Promise(resolve => setTimeout(resolve, betweenPartDelay))
+      const nParte = i + 1
+      
+      try {
+        // 11.2.1. GERAR DELAY CURTO ALEATÓRIO (2-5 segundos)
+        const delayMs = getRandomDelay(2, 5)
+        const delaySecs = (delayMs / 1000).toFixed(1)
+        
+        console.log(`[v0] [${nParte}/${messageParts.length}] Aguardando ${delaySecs}s...`)
+        await sleep(delayMs)
+        
+        // 11.2.2. ENVIAR STATUS "DIGITANDO"
+        const typingDurationMs = getTypingDurationMs(parte)
+        const typingSecs = (typingDurationMs / 1000).toFixed(1)
+        
+        console.log(`[v0] [${nParte}/${messageParts.length}] Enviando presença "composing"`)
+        await sendTypingStatus(phoneNumber, evolutionUrl, evolutionInstance, evolutionApiKey, 'composing')
+        
+        // 11.2.3. AGUARDAR DIGITAÇÃO CURTA (1-3s proporcional)
+        console.log(`[v0] [${nParte}/${messageParts.length}] Digitando por ${typingSecs}s...`)
+        await sleep(typingDurationMs)
+        
+        // 11.2.4. ENVIAR MENSAGEM
+        console.log(`[v0] [${nParte}/${messageParts.length}] ENVIANDO: "${parte.substring(0, 60)}${parte.length > 60 ? '...' : ''}"`)
+        const success = await sendMessage(
+          phoneNumber,
+          parte,
+          evolutionUrl,
+          evolutionInstance,
+          evolutionApiKey
+        )
+        
+        if (success) {
+          console.log(`[v0] [${nParte}/${messageParts.length}] ✓ ENVIADA COM SUCESSO`)
+          sentCount++
+        } else {
+          console.error(`[v0] [${nParte}/${messageParts.length}] ✗ ERRO no envio, continuando...`)
+          errorCount++
+        }
+        
+        // 11.2.5. PARAR DIGITAÇÃO
+        await sendTypingStatus(phoneNumber, evolutionUrl, evolutionInstance, evolutionApiKey, 'paused')
+        
+        // 11.2.6. AGUARDAR ENTRE PARTES PARA EVITAR RATE LIMIT (1-2s)
+        if (i < messageParts.length - 1) {
+          const betweenDelayMs = getRandomDelay(1, 2)
+          const betweenSecs = (betweenDelayMs / 1000).toFixed(1)
+          console.log(`[v0] Aguardando ${betweenSecs}s entre partes...`)
+          await sleep(betweenDelayMs)
+        }
+        
+      } catch (error) {
+        console.error(`[v0] [${nParte}/${messageParts.length}] ERRO CRÍTICO: ${error}`)
+        errorCount++
       }
     }
-
-    console.log('[v0] Todas as partes enviadas com sucesso')
+    
+    console.log(`[v0] ✓ FLUXO COMPLETO: ${sentCount}/${messageParts.length} mensagens enviadas, ${errorCount} erro(s)`)
 
       // 12. Salvar mensagens no histórico
       try {
