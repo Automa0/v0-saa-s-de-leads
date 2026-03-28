@@ -1,8 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
-
-async function sleep(ms: number) {
-  return new Promise(resolve => setTimeout(resolve, ms))
-}
+import { splitMessage, getRandomDelay, sendMessageWithDelay, sendTypingSimulation } from '@/lib/message-utils.server'
+import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(req: Request) {
   try {
@@ -51,7 +49,7 @@ export async function POST(req: Request) {
     const supabase = await createClient()
     const { data: config, error: configError } = await supabase
       .from('config')
-      .select('ai_instruction, ai_rules, ai_context_url')
+      .select('ai_instruction, ai_rules, ai_context_url, delay_min, delay_max, split_messages, max_message_parts, typing_min, typing_max')
       .limit(1)
       .single()
 
@@ -165,25 +163,59 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
     const evolutionInstance = process.env.EVOLUTION_INSTANCE || 'System'
     const evolutionApiKey = process.env.EVOLUTION_API_KEY
 
-    const sendResponse = await fetch(
-      `${evolutionUrl}/message/sendText/${evolutionInstance}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': evolutionApiKey || ''
-        },
-        body: JSON.stringify({
-          number: phoneNumber,
-          text: resposta
-        })
-      }
-    )
+    // 11.1. Dividir mensagem se configurado
+    const shouldSplit = config.split_messages ?? true
+    const maxParts = config.max_message_parts || 3
+    const messageParts = shouldSplit ? splitMessage(resposta, maxParts) : [resposta]
 
-    if (!sendResponse.ok) {
-      console.error('[v0] Erro ao enviar via Evolution:', await sendResponse.text())
-    } else {
-      console.log('[v0] Resposta enviada com sucesso')
+    console.log('[v0] Divisão de mensagens:', messageParts.length, 'partes')
+
+    // 11.2. Enviar cada parte com delay e digitação
+    for (let i = 0; i < messageParts.length; i++) {
+      const parte = messageParts[i]
+
+      // Calcular delays
+      const delayMin = config.delay_min || 1
+      const delayMax = config.delay_max || 5
+      const delayMs = getRandomDelay(delayMin, delayMax)
+
+      const typingMin = config.typing_min || 15
+      const typingMax = config.typing_max || 25
+      const typingMs = getRandomDelay(typingMin, typingMax)
+
+      console.log(`[v0] Parte ${i + 1}/${messageParts.length}: delay=${delayMs}ms, typing=${typingMs}ms`)
+
+      // Enviar simulação de digitação
+      await sendTypingSimulation(phoneNumber, evolutionUrl, evolutionInstance, evolutionApiKey)
+
+      // Aguardar simulação de digitação
+      await new Promise(resolve => setTimeout(resolve, typingMs))
+
+      // Enviar mensagem com delay
+      const success = await sendMessageWithDelay(
+        phoneNumber,
+        parte,
+        i === 0 ? delayMs : 0, // Apenas primeira mensagem tem delay do config
+        evolutionUrl,
+        evolutionInstance,
+        evolutionApiKey
+      )
+
+      if (!success) {
+        console.error(`[v0] Erro ao enviar parte ${i + 1}`)
+        return new Response(JSON.stringify({ success: false }), { status: 500 })
+      }
+
+      console.log(`[v0] Parte ${i + 1} enviada com sucesso`)
+
+      // Aguardar entre partes (evitar rate limit)
+      if (i < messageParts.length - 1) {
+        const betweenPartDelay = getRandomDelay(2, 4)
+        await new Promise(resolve => setTimeout(resolve, betweenPartDelay))
+      }
+    }
+
+    console.log('[v0] Todas as partes enviadas com sucesso')
 
       // 12. Salvar mensagens no histórico
       try {
@@ -203,7 +235,6 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
       } catch (error) {
         console.error('[v0] Erro ao salvar histórico:', error)
       }
-    }
 
     return new Response(JSON.stringify({ success: true }), { status: 200 })
   } catch (error) {
