@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-const EVOLUTION_API_URL = process.env.EVOLUTION_API_URL || 'http://localhost:8083'
+const EVOLUTION_API_URL = process.env.EVOLUTION_API_URL
 const EVOLUTION_API_KEY = process.env.EVOLUTION_API_KEY || ''
 const EVOLUTION_INSTANCE = process.env.EVOLUTION_INSTANCE || ''
 
@@ -24,6 +24,7 @@ export async function POST(request: NextRequest) {
         EVOLUTION_API_KEY: !!EVOLUTION_API_KEY,
         EVOLUTION_INSTANCE: !!EVOLUTION_INSTANCE,
       })
+      console.error('[v0] Configure EVOLUTION_API_URL com a URL pública do ngrok')
       return NextResponse.json(
         { success: false, error: 'Variáveis de ambiente da Evolution API não configuradas' },
         { status: 500 }
@@ -34,7 +35,7 @@ export async function POST(request: NextRequest) {
     const cleanPhone = numero.replace(/\D/g, '')
     const phoneWithCountry = cleanPhone.startsWith('55') ? cleanPhone : '55' + cleanPhone
 
-    // URL correta da Evolution API
+    // URL correta da Evolution API (sem localhost!)
     const url = `${EVOLUTION_API_URL}/message/sendText/${EVOLUTION_INSTANCE}`
 
     console.log('[v0] Enviando para Evolution API:', url)

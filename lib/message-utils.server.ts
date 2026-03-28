@@ -44,7 +44,13 @@ export function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-// Função para enviar status de digitação (presença) - CORRIGIDO PARA EVOLUTION API v2
+// Função auxiliar para formatar JID corretamente
+function formatJid(phoneNumber: string): string {
+  const cleaned = phoneNumber.replace(/\D/g, '')
+  return `${cleaned}@s.whatsapp.net`
+}
+
+// Função para enviar status de digitação (presença) - CORRIGIDO COM JID FORMAT
 export async function sendTypingStatus(
   phoneNumber: string,
   evolutionUrl: string,
@@ -53,22 +59,30 @@ export async function sendTypingStatus(
   state: 'composing' | 'paused' = 'composing'
 ): Promise<boolean> {
   try {
-    // Limpar número - remover tudo que não é dígito
-    const cleanNumber = phoneNumber.replace(/[^0-9]/g, '')
+    // CORREÇÃO 1: Validar JID antes do envio
+    const jid = formatJid(phoneNumber)
     
     if (!evolutionApiKey) {
       console.log('[v0] Presença: API_KEY não configurada, pulando...')
       return false
     }
 
-    // CORREÇÃO: Body correto para Evolution API v2
-    // Usa "number" (não "jid") e "presence" com valor "composing" ou "paused"
+    if (!evolutionInstance) {
+      console.log('[v0] Presença: Instance não configurada, pulando...')
+      return false
+    }
+
+    // CORREÇÃO 2: Corrigir body da requisição - usar JID no formato correto
     const body = {
-      number: cleanNumber,
+      jid: jid,
       presence: state
     }
     
-    console.log(`[v0] Presença: ${state} para ${cleanNumber}`)
+    // CORREÇÃO 4: Adicionar logs obrigatórios
+    console.log('[v0] PRESENÇA ENDPOINT: POST', `${evolutionUrl}/chat/sendPresence/${evolutionInstance}`)
+    console.log('[v0] PRESENÇA INSTANCE:', evolutionInstance)
+    console.log('[v0] PRESENÇA JID:', jid)
+    console.log('[v0] PRESENÇA BODY:', JSON.stringify(body))
 
     const response = await fetch(
       `${evolutionUrl}/chat/sendPresence/${evolutionInstance}`,
@@ -83,11 +97,15 @@ export async function sendTypingStatus(
     )
 
     if (!response.ok) {
-      // Se falhar, não é crítico - apenas log e continua
+      // CORREÇÃO 5: Log de erro completo
+      const errorData = await response.text()
+      console.log('[v0] ERRO PRESENCE STATUS:', response.status)
+      console.log('[v0] ERRO PRESENCE DATA:', errorData)
       console.log(`[v0] Presença ${state}: ${response.status} (não crítico)`)
       return false
     }
 
+    console.log(`[v0] ✓ Presença "${state}" enviada com sucesso para ${jid}`)
     return true
   } catch (error) {
     // Erro de presença não é crítico - continua sem parar
