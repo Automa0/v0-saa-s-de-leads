@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { splitMessage, getRandomDelay, sendMessageWithDelay, sendTypingSimulation } from '@/lib/message-utils.server'
+import { splitMessage, getRandomDelay, sendMessageWithDelay } from '@/lib/message-utils.server'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(req: Request) {
@@ -170,32 +170,22 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
 
     console.log('[v0] Divisão de mensagens:', messageParts.length, 'partes')
 
-    // 11.2. Enviar cada parte com delay e digitação
+    // 11.2. Enviar cada parte com delay natural
     for (let i = 0; i < messageParts.length; i++) {
       const parte = messageParts[i]
 
-      // Calcular delays
-      const delayMin = config.delay_min || 1
-      const delayMax = config.delay_max || 5
+      // Calcular delay aleatório (simula leitura + resposta do usuário)
+      const delayMin = config.delay_min || 15
+      const delayMax = config.delay_max || 25
       const delayMs = getRandomDelay(delayMin, delayMax)
 
-      const typingMin = config.typing_min || 15
-      const typingMax = config.typing_max || 25
-      const typingMs = getRandomDelay(typingMin, typingMax)
-
-      console.log(`[v0] Parte ${i + 1}/${messageParts.length}: delay=${delayMs}ms, typing=${typingMs}ms`)
-
-      // Enviar simulação de digitação
-      await sendTypingSimulation(phoneNumber, evolutionUrl, evolutionInstance, evolutionApiKey)
-
-      // Aguardar simulação de digitação
-      await new Promise(resolve => setTimeout(resolve, typingMs))
+      console.log(`[v0] Parte ${i + 1}/${messageParts.length}: aguardando ${delayMs}ms antes de enviar`)
 
       // Enviar mensagem com delay
       const success = await sendMessageWithDelay(
         phoneNumber,
         parte,
-        i === 0 ? delayMs : 0, // Apenas primeira mensagem tem delay do config
+        delayMs,
         evolutionUrl,
         evolutionInstance,
         evolutionApiKey
@@ -211,6 +201,7 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
       // Aguardar entre partes (evitar rate limit)
       if (i < messageParts.length - 1) {
         const betweenPartDelay = getRandomDelay(2, 4)
+        console.log(`[v0] Aguardando ${betweenPartDelay}ms entre partes`)
         await new Promise(resolve => setTimeout(resolve, betweenPartDelay))
       }
     }

@@ -13,8 +13,6 @@ interface Config {
   ai_context_url?: string
   split_messages?: boolean
   max_message_parts?: number
-  typing_min?: number
-  typing_max?: number
 }
 
 interface AiConfigClientProps {
@@ -28,15 +26,13 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
 
   const [formData, setFormData] = useState({
     ai_prompt: currentConfig?.ai_prompt || 'Você é um especialista em vendas B2B.',
-    delay_min: Number(currentConfig?.delay_min) || 1,
-    delay_max: Number(currentConfig?.delay_max) || 5,
+    delay_min: Number(currentConfig?.delay_min) || 15,
+    delay_max: Number(currentConfig?.delay_max) || 25,
     ai_rules: currentConfig?.ai_rules || '',
     ai_instruction: currentConfig?.ai_instruction || 'Você é um assistente de vendas profissional.',
     ai_context_url: currentConfig?.ai_context_url || '',
     split_messages: currentConfig?.split_messages ?? true,
     max_message_parts: Number(currentConfig?.max_message_parts) || 3,
-    typing_min: Number(currentConfig?.typing_min) || 15,
-    typing_max: Number(currentConfig?.typing_max) || 25,
   })
 
   const handleSave = async () => {
@@ -160,43 +156,7 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
 
           {/* Delay entre respostas */}
           <div>
-            <h5 className="text-xs font-semibold text-slate-800 mb-3">Delay entre respostas</h5>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Minimo (seg)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="60"
-                  value={formData.delay_min || 1}
-                  onChange={(e) => setFormData({ ...formData, delay_min: e.target.value === '' ? 1 : parseInt(e.target.value) || 1 })}
-                  className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Maximo (seg)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="60"
-                  value={formData.delay_max || 5}
-                  onChange={(e) => setFormData({ ...formData, delay_max: e.target.value === '' ? 5 : parseInt(e.target.value) || 5 })}
-                  className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-            </div>
-            <p className="text-xs text-slate-600 mt-2">
-              Aguardara entre {formData.delay_min} e {formData.delay_max} segundos antes de responder
-            </p>
-          </div>
-
-          {/* Simulacao de digitacao */}
-          <div className="border-t border-slate-300 pt-4">
-            <h5 className="text-xs font-semibold text-slate-800 mb-3">Simulação de digitação</h5>
+            <h5 className="text-xs font-semibold text-slate-800 mb-3">Delay antes de responder</h5>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -206,8 +166,8 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
                   type="number"
                   min="5"
                   max="60"
-                  value={formData.typing_min || 15}
-                  onChange={(e) => setFormData({ ...formData, typing_min: e.target.value === '' ? 15 : parseInt(e.target.value) || 15 })}
+                  value={formData.delay_min || 15}
+                  onChange={(e) => setFormData({ ...formData, delay_min: e.target.value === '' ? 15 : parseInt(e.target.value) || 15 })}
                   className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -219,14 +179,14 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
                   type="number"
                   min="5"
                   max="60"
-                  value={formData.typing_max || 25}
-                  onChange={(e) => setFormData({ ...formData, typing_max: e.target.value === '' ? 25 : parseInt(e.target.value) || 25 })}
+                  value={formData.delay_max || 25}
+                  onChange={(e) => setFormData({ ...formData, delay_max: e.target.value === '' ? 25 : parseInt(e.target.value) || 25 })}
                   className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
             <p className="text-xs text-slate-600 mt-2">
-              Mostrara digitação por {formData.typing_min} a {formData.typing_max} segundos antes de cada mensagem
+              Simula leitura + digitação. Cada mensagem terá um delay aleatório entre {formData.delay_min} e {formData.delay_max} segundos
             </p>
           </div>
 
@@ -255,7 +215,7 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
                   className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 <p className="text-xs text-slate-600 mt-2">
-                  Dividira respostas longas em ate {formData.max_message_parts} mensagens separadas
+                  Dividira respostas longas em ate {formData.max_message_parts} mensagens separadas com delays entre elas
                 </p>
               </div>
             )}

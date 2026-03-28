@@ -64,26 +64,3 @@ export async function sendMessageWithDelay(
 
   return response.ok
 }
-
-// Função para enviar simulação de digitação
-export async function sendTypingSimulation(
-  phoneNumber: string,
-  evolutionUrl: string,
-  evolutionInstance: string,
-  evolutionApiKey: string
-) {
-  try {
-    await fetch(`${evolutionUrl}/chat/sendStateTyping/${evolutionInstance}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': evolutionApiKey || ''
-      },
-      body: JSON.stringify({
-        number: phoneNumber
-      })
-    })
-  } catch (error) {
-    console.error('[v0] Erro ao enviar simulação de digitação:', error)
-  }
-}
