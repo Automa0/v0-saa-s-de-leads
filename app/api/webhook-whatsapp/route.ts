@@ -151,9 +151,39 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
     }
 
     // 10. Logar resposta
-    console.log('[v0] RESPOSTA IA:', resposta)
+    console.log('[v0] RESPOSTA IA (tipo):', typeof resposta)
+    console.log('[v0] RESPOSTA IA (conteúdo):', resposta)
 
-    // 11. Enviar resposta para o WhatsApp
+    // 11. CORREÇÃO 1: NORMALIZAÇÃO DA RESPOSTA DA IA
+    // Garantir que é uma string válida
+    let respostaNormalizada: string = ''
+    
+    if (typeof resposta === 'string') {
+      console.log('[v0] Resposta é STRING')
+      respostaNormalizada = resposta
+    } else if (Array.isArray(resposta)) {
+      console.log('[v0] Resposta é ARRAY, convertendo para string')
+      respostaNormalizada = resposta.join('\n\n')
+    } else {
+      console.log('[v0] Resposta é tipo inválido:', typeof resposta)
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    // Limpar espaços extras
+    respostaNormalizada = respostaNormalizada
+      .trim()
+      .replace(/\n\n\n+/g, '\n\n') // remover múltiplas quebras
+      .replace(/^\s+|\s+$/gm, '') // remover espaços nas linhas
+
+    // Validar que não está vazia
+    if (!respostaNormalizada || respostaNormalizada.length === 0) {
+      console.error('[v0] Erro: resposta normalizada está vazia')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    console.log('[v0] RESPOSTA NORMALIZADA:', respostaNormalizada)
+
+    // 12. Enviar resposta para o WhatsApp
     if (!phoneNumber) {
       console.error('[v0] Erro: número inválido')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
@@ -163,44 +193,83 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
     const evolutionInstance = process.env.EVOLUTION_INSTANCE || 'System'
     const evolutionApiKey = process.env.EVOLUTION_API_KEY
 
-    // 11.1. Dividir mensagem se configurado
+    // 13. CORREÇÃO 2-5: DIVIDIR RESPOSTA NORMALIZADA E VALIDAR ARRAY
     const shouldSplit = config.split_messages ?? true
-    const maxParts = config.max_message_parts || 3
-    const messageParts = shouldSplit ? splitMessage(resposta, maxParts) : [resposta]
+    const maxParts = Math.min(config.max_message_parts || 3, 3) // máximo 3 partes
+    
+    // Dividir por "\n\n" primeiro, depois usar splitMessage
+    const paragrafos = respostaNormalizada
+      .split('\n\n')
+      .map(p => p.trim())
+      .filter(p => p.length > 0) // remover vazio
+    
+    console.log(`[v0] Parágrafos encontrados: ${paragrafos.length}`)
+    
+    let messageParts: string[] = []
+    
+    if (shouldSplit && paragrafos.length > 1) {
+      // Usar parágrafos como base
+      messageParts = paragrafos.slice(0, maxParts)
+    } else {
+      // Usar splitMessage para dividir por tamanho
+      messageParts = shouldSplit ? splitMessage(respostaNormalizada, maxParts) : [respostaNormalizada]
+    }
+    
+    // Validar array
+    if (!Array.isArray(messageParts) || messageParts.length === 0) {
+      console.error('[v0] ERRO CRÍTICO: messageParts inválido')
+      messageParts = [respostaNormalizada]
+    }
+    
+    // Remover partes vazias
+    messageParts = messageParts.filter(p => p && p.trim().length > 0)
+    
+    // Garantir máximo 3 partes
+    if (messageParts.length > maxParts) {
+      console.log(`[v0] Limitando a ${maxParts} partes (tinha ${messageParts.length})`)
+      messageParts = messageParts.slice(0, maxParts)
+    }
+    
+    console.log(`[v0] ARRAY FINAL: ${messageParts.length} parte(s) validadas`)
 
-    console.log(`[v0] Dividiu resposta em ${messageParts.length} parte(s)`)
-
-    // 11.2. ENVIAR CADA PARTE SEQUENCIALMENTE COM DIGITAÇÃO E DELAY CURTO
-    console.log(`[v0] ✓ INICIANDO ENVIO: ${messageParts.length} parte(s) para +${phoneNumber}`)
+    // 14. CORREÇÃO 3-8: ENVIAR CADA PARTE SEQUENCIALMENTE (FOR TRADICIONAL - NÃO USE MAP/FOREACH)
+    console.log(`[v0] =============================================`)
+    console.log(`[v0] INICIANDO ENVIO DE MENSAGENS`)
+    console.log(`[v0] Total de partes: ${messageParts.length}`)
+    console.log(`[v0] Tipo de resposta: ${typeof respostaNormalizada}`)
+    console.log(`[v0] Destinatário: +${phoneNumber}`)
+    console.log(`[v0] =============================================`)
     
     let sentCount = 0
     let errorCount = 0
     
+    // LOOP TRADICIONAL (NÃO USE MAP, FOREACH OU PROMISE.ALL)
     for (let i = 0; i < messageParts.length; i++) {
       const parte = messageParts[i]
       const nParte = i + 1
       
       try {
-        // 11.2.1. GERAR DELAY CURTO ALEATÓRIO (2-5 segundos)
+        console.log(`[v0] [${nParte}/${messageParts.length}] ───────────────────`)
+        console.log(`[v0] [${nParte}/${messageParts.length}] Iniciando envio...`)
+        
+        // PASSO 1: DELAY ALEATÓRIO (2-5s)
         const delayMs = getRandomDelay(2, 5)
         const delaySecs = (delayMs / 1000).toFixed(1)
-        
         console.log(`[v0] [${nParte}/${messageParts.length}] Aguardando ${delaySecs}s...`)
         await sleep(delayMs)
         
-        // 11.2.2. ENVIAR STATUS "DIGITANDO"
-        const typingDurationMs = getTypingDurationMs(parte)
-        const typingSecs = (typingDurationMs / 1000).toFixed(1)
-        
-        console.log(`[v0] [${nParte}/${messageParts.length}] Enviando presença "composing"`)
+        // PASSO 2: ENVIAR PRESENÇA "COMPOSING"
+        console.log(`[v0] [${nParte}/${messageParts.length}] Enviando presença "composing"...`)
         await sendTypingStatus(phoneNumber, evolutionUrl, evolutionInstance, evolutionApiKey, 'composing')
         
-        // 11.2.3. AGUARDAR DIGITAÇÃO CURTA (1-3s proporcional)
+        // PASSO 3: AGUARDAR DIGITAÇÃO (1-3s proporcional ao tamanho)
+        const typingDurationMs = getTypingDurationMs(parte)
+        const typingSecs = (typingDurationMs / 1000).toFixed(1)
         console.log(`[v0] [${nParte}/${messageParts.length}] Digitando por ${typingSecs}s...`)
         await sleep(typingDurationMs)
         
-        // 11.2.4. ENVIAR MENSAGEM
-        console.log(`[v0] [${nParte}/${messageParts.length}] ENVIANDO: "${parte.substring(0, 60)}${parte.length > 60 ? '...' : ''}"`)
+        // PASSO 4: ENVIAR MENSAGEM
+        console.log(`[v0] [${nParte}/${messageParts.length}] Enviando mensagem (${parte.length} chars)`)
         const success = await sendMessage(
           phoneNumber,
           parte,
@@ -213,30 +282,36 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
           console.log(`[v0] [${nParte}/${messageParts.length}] ✓ ENVIADA COM SUCESSO`)
           sentCount++
         } else {
-          console.error(`[v0] [${nParte}/${messageParts.length}] ✗ ERRO no envio, continuando...`)
+          console.error(`[v0] [${nParte}/${messageParts.length}] ✗ FALHA no envio, continuando...`)
           errorCount++
         }
         
-        // 11.2.5. PARAR DIGITAÇÃO
+        // PASSO 5: ENVIAR PRESENÇA "PAUSED"
+        console.log(`[v0] [${nParte}/${messageParts.length}] Parando digitação...`)
         await sendTypingStatus(phoneNumber, evolutionUrl, evolutionInstance, evolutionApiKey, 'paused')
         
-        // 11.2.6. AGUARDAR ENTRE PARTES PARA EVITAR RATE LIMIT (1-2s)
+        // PASSO 6: AGUARDAR ANTES DA PRÓXIMA PARTE
         if (i < messageParts.length - 1) {
           const betweenDelayMs = getRandomDelay(1, 2)
           const betweenSecs = (betweenDelayMs / 1000).toFixed(1)
-          console.log(`[v0] Aguardando ${betweenSecs}s entre partes...`)
+          console.log(`[v0] Aguardando ${betweenSecs}s até próxima mensagem...`)
           await sleep(betweenDelayMs)
         }
         
       } catch (error) {
         console.error(`[v0] [${nParte}/${messageParts.length}] ERRO CRÍTICO: ${error}`)
         errorCount++
+        // NUNCA quebrar o loop - SEMPRE continuar com próxima parte
       }
     }
     
-    console.log(`[v0] ✓ FLUXO COMPLETO: ${sentCount}/${messageParts.length} mensagens enviadas, ${errorCount} erro(s)`)
+    console.log(`[v0] =============================================`)
+    console.log(`[v0] ✓ FLUXO FINALIZADO`)
+    console.log(`[v0] Mensagens enviadas: ${sentCount}/${messageParts.length}`)
+    console.log(`[v0] Erros ocorridos: ${errorCount}`)
+    console.log(`[v0] =============================================`)
 
-      // 12. Salvar mensagens no histórico
+      // 15. Salvar mensagens no histórico (APÓS envio completo)
       try {
         await supabase.from('messages').insert([
           {
@@ -247,14 +322,15 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
           {
             phone: phoneNumber,
             role: 'assistant',
-            content: resposta
+            content: respostaNormalizada
           }
         ])
-        console.log('[v0] Mensagens salvas no histórico')
+        console.log('[v0] ✓ Mensagens salvas no histórico')
       } catch (error) {
         console.error('[v0] Erro ao salvar histórico:', error)
       }
 
+    // 16. RETORNAR SUCESSO (APÓS FLUXO COMPLETO)
     return new Response(JSON.stringify({ success: true }), { status: 200 })
   } catch (error) {
     console.error('[v0] Erro no webhook:', error)
