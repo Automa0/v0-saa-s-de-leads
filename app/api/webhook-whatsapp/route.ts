@@ -86,6 +86,17 @@ export async function POST(req: Request) {
     // 6. Montar system prompt
     const systemPrompt = `${config.ai_instruction}
 
+FORMATAÇÃO DE RESPOSTA (OBRIGATÓRIO):
+- Se sua resposta tiver mais de 2 frases, SEPARE em parágrafos diferentes usando quebra de linha dupla
+- Cada ideia ou tópico deve ser um parágrafo separado
+- Exemplo correto:
+  "Opa, entendi perfeitamente o que você precisa!
+
+  O sistema faz exatamente isso, controla suas ordens de serviço de forma simples.
+
+  Quer fazer um teste grátis pra ver como funciona?"
+- Isso facilita a leitura e deixa a conversa mais natural
+
 REGRAS IMPORTANTES:
 ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
 
@@ -192,6 +203,21 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
     const evolutionUrl = process.env.EVOLUTION_API_URL || 'http://localhost:8083'
     const evolutionInstance = process.env.EVOLUTION_INSTANCE || 'System'
     const evolutionApiKey = process.env.EVOLUTION_API_KEY
+
+    // CORREÇÃO 3: VALIDAR AUTENTICAÇÃO ANTES DE ENVIAR
+    console.log('[v0] =============================================')
+    console.log('[v0] VALIDAÇÃO DE AUTENTICAÇÃO EVOLUTION API')
+    console.log('[v0] URL:', evolutionUrl)
+    console.log('[v0] INSTANCE:', evolutionInstance)
+    console.log('[v0] API_KEY:', evolutionApiKey ? '✓ Configurada' : '✗ NÃO CONFIGURADA')
+    console.log('[v0] API_KEY (primeiros 10 chars):', evolutionApiKey ? evolutionApiKey.substring(0, 10) + '...' : 'undefined')
+    console.log('[v0] =============================================')
+
+    if (!evolutionApiKey) {
+      console.error('[v0] ERRO CRÍTICO: EVOLUTION_API_KEY não está configurada!')
+      console.error('[v0] Verifique as variáveis de ambiente do projeto')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
 
     // 13. CORREÇÃO 2-5: DIVIDIR RESPOSTA NORMALIZADA E VALIDAR ARRAY
     const shouldSplit = config.split_messages ?? true

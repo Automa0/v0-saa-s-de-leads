@@ -44,7 +44,7 @@ export function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-// Função para enviar status de digitação (presença) - ENDPOINT CORRETO
+// Função para enviar status de digitação (presença) - ENDPOINT CORRETO COM VALIDAÇÃO
 export async function sendTypingStatus(
   phoneNumber: string,
   evolutionUrl: string,
@@ -53,31 +53,51 @@ export async function sendTypingStatus(
   state: 'composing' | 'paused' = 'composing'
 ): Promise<boolean> {
   try {
-    // ENDPOINT CORRETO: POST /chat/sendPresence/{instance}
-    // Body com "jid" em formato WhatsApp (@s.whatsapp.net)
-    const jid = `${phoneNumber}@s.whatsapp.net`
+    // CORREÇÃO 2: VALIDAR JID E PRESENÇA
+    // Remover caracteres extras do número
+    let cleanNumber = phoneNumber.replace(/[^0-9]/g, '')
     
+    // Garantir formato correto
+    const jid = `${cleanNumber}@s.whatsapp.net`
+    
+    console.log(`[v0] PRESENÇA ENDPOINT: POST ${evolutionUrl}/chat/sendPresence/${evolutionInstance}`)
+    console.log(`[v0] PRESENÇA JID: ${jid}`)
+    console.log(`[v0] PRESENÇA STATE: ${state}`)
+
+    // CORREÇÃO 3: VALIDAR AUTENTICAÇÃO
+    if (!evolutionApiKey) {
+      console.error('[v0] ERRO: API_KEY não configurada para presença')
+      return false
+    }
+
+    const body = JSON.stringify({
+      jid: jid,
+      presence: state
+    })
+    
+    console.log(`[v0] PRESENÇA BODY:`, body)
+
     const response = await fetch(
       `${evolutionUrl}/chat/sendPresence/${evolutionInstance}`,
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'apikey': evolutionApiKey || ''
+          'apikey': evolutionApiKey
         },
-        body: JSON.stringify({
-          jid: jid,
-          presence: state
-        })
+        body: body
       }
     )
 
+    console.log(`[v0] PRESENÇA RESPONSE STATUS: ${response.status}`)
+
     if (!response.ok) {
-      console.log(`[v0] Presença ${state} falhou (${response.status}), continuando...`)
+      const errorText = await response.text()
+      console.log(`[v0] Presença ${state} retornou ${response.status}: ${errorText}`)
       return false
     }
 
-    console.log(`[v0] Presença "${state}" enviada: ${jid}`)
+    console.log(`[v0] ✓ Presença "${state}" enviada com sucesso para ${jid}`)
     return true
   } catch (error) {
     console.log(`[v0] Erro ao enviar presença: ${error}`)
@@ -93,7 +113,7 @@ export function getTypingDurationMs(messageText: string): number {
   return seconds * 1000
 }
 
-// Função para enviar mensagem (sem delay - delay é aplicado antes)
+// Função para formatar e enviar mensagem com quebras de linha corretas
 export async function sendMessage(
   phoneNumber: string,
   text: string,
@@ -102,24 +122,45 @@ export async function sendMessage(
   evolutionApiKey: string
 ): Promise<boolean> {
   try {
+    // CORREÇÃO 1: FORMATAÇÃO DE TEXTO
+    // Adicionar quebra de linha após ponto final
+    let formattedText = text.replace(/\.\s+/g, '.\n\n')
+    
+    console.log('[v0] MENSAGEM ORIGINAL:', text)
+    console.log('[v0] MENSAGEM FORMATADA:', formattedText)
+
+    // Validar que ainda tem conteúdo
+    if (!formattedText || formattedText.trim().length === 0) {
+      console.error('[v0] Erro: mensagem formatada vazia')
+      return false
+    }
+
+    // CORREÇÃO 3: VALIDAR AUTENTICAÇÃO
+    if (!evolutionApiKey) {
+      console.error('[v0] ERRO: API_KEY não configurada (undefined)')
+      console.error('[v0] Verifique EVOLUTION_API_KEY nas variáveis de ambiente')
+      return false
+    }
+
     const response = await fetch(`${evolutionUrl}/message/sendText/${evolutionInstance}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'apikey': evolutionApiKey || ''
+        'apikey': evolutionApiKey
       },
       body: JSON.stringify({
         number: phoneNumber,
-        text
+        text: formattedText
       })
     })
 
     if (!response.ok) {
       const errorText = await response.text()
-      console.error(`[v0] Erro ao enviar mensagem (${response.status}): ${errorText}`)
+      console.error(`[v0] ERRO ${response.status} ao enviar mensagem: ${errorText}`)
       return false
     }
 
+    console.log(`[v0] ✓ Mensagem enviada com sucesso`)
     return true
   } catch (error) {
     console.error(`[v0] Erro na requisição de envio: ${error}`)
