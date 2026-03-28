@@ -44,7 +44,7 @@ export function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-// Função para enviar status de digitação (presença)
+// Função para enviar status de digitação (presença) - ENDPOINT CORRETO
 export async function sendTypingStatus(
   phoneNumber: string,
   evolutionUrl: string,
@@ -53,9 +53,12 @@ export async function sendTypingStatus(
   state: 'composing' | 'paused' = 'composing'
 ): Promise<boolean> {
   try {
-    // Endpoint correto da Evolution API para presença
+    // ENDPOINT CORRETO: POST /chat/sendPresence/{instance}
+    // Body com "jid" em formato WhatsApp (@s.whatsapp.net)
+    const jid = `${phoneNumber}@s.whatsapp.net`
+    
     const response = await fetch(
-      `${evolutionUrl}/chat/presence/${evolutionInstance}`,
+      `${evolutionUrl}/chat/sendPresence/${evolutionInstance}`,
       {
         method: 'POST',
         headers: {
@@ -63,21 +66,21 @@ export async function sendTypingStatus(
           'apikey': evolutionApiKey || ''
         },
         body: JSON.stringify({
-          number: phoneNumber,
+          jid: jid,
           presence: state
         })
       }
     )
 
     if (!response.ok) {
-      console.log(`[v0] Presença ${state} não suportada (status ${response.status}), continuando sem digitação`)
+      console.log(`[v0] Presença ${state} falhou (${response.status}), continuando...`)
       return false
     }
 
-    console.log(`[v0] Status de digitação "${state}" enviado com sucesso`)
+    console.log(`[v0] Presença "${state}" enviada: ${jid}`)
     return true
   } catch (error) {
-    console.log(`[v0] Erro ao enviar presença (pode não ser suportado): ${error}`)
+    console.log(`[v0] Erro ao enviar presença: ${error}`)
     return false
   }
 }
