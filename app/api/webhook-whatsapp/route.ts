@@ -204,6 +204,21 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
     const evolutionInstance = process.env.EVOLUTION_INSTANCE || 'System'
     const evolutionApiKey = process.env.EVOLUTION_API_KEY
 
+    // CORREÇÃO 3: VALIDAR AUTENTICAÇÃO ANTES DE ENVIAR
+    console.log('[v0] =============================================')
+    console.log('[v0] VALIDAÇÃO DE AUTENTICAÇÃO EVOLUTION API')
+    console.log('[v0] URL:', evolutionUrl)
+    console.log('[v0] INSTANCE:', evolutionInstance)
+    console.log('[v0] API_KEY:', evolutionApiKey ? '✓ Configurada' : '✗ NÃO CONFIGURADA')
+    console.log('[v0] API_KEY (primeiros 10 chars):', evolutionApiKey ? evolutionApiKey.substring(0, 10) + '...' : 'undefined')
+    console.log('[v0] =============================================')
+
+    if (!evolutionApiKey) {
+      console.error('[v0] ERRO CRÍTICO: EVOLUTION_API_KEY não está configurada!')
+      console.error('[v0] Verifique as variáveis de ambiente do projeto')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
     // 13. CORREÇÃO 2-5: DIVIDIR RESPOSTA NORMALIZADA E VALIDAR ARRAY
     const shouldSplit = config.split_messages ?? true
     const maxParts = Math.min(config.max_message_parts || 3, 3) // máximo 3 partes
