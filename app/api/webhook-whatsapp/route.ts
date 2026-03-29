@@ -120,6 +120,14 @@ FORMATAÇÃO DE RESPOSTA (OBRIGATÓRIO):
 REGRAS IMPORTANTES:
 ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
 
+    // CORREÇÃO 1: VALIDAR SYSTEM PROMPT
+    if (!systemPrompt || systemPrompt.trim().length === 0) {
+      console.error('[v0] ERRO CRÍTICO: System prompt está vazio!')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+    console.log('[v0] SYSTEM PROMPT VALIDADO ✓')
+    console.log('[v0] SYSTEM PROMPT LENGTH:', systemPrompt.length, 'caracteres')
+
     // 6.1. Buscar histórico de conversa do usuário (últimas 20 mensagens)
     const remoteJid = key?.remoteJid
     const phoneNumber = remoteJid?.replace('@s.whatsapp.net', '').replace(/\D/g, '')
@@ -141,26 +149,63 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
 
     // 6.2. Converter histórico para formato OpenAI
     const historicoFormatado = (historicoMessages || []).map(msg => ({
-      role: msg.role,
-      content: msg.content
+      role: msg.role as 'user' | 'assistant',
+      content: msg.content as string
     }))
 
-    console.log('[v0] HISTÓRICO:', historicoFormatado)
+    // CORREÇÃO 2: VALIDAR HISTÓRICO
+    console.log('[v0] HISTÓRICO FORMATADO - Total:', historicoFormatado.length, 'mensagens')
+    historicoFormatado.forEach((msg, i) => {
+      console.log(`[v0] HISTÓRICO[${i}] Role: ${msg.role}, Content length: ${msg.content.length} chars`)
+    })
 
-    // 7. Montar messages com histórico
+    // 7. Montar messages com histórico + system prompt
     const messages = [
-      { role: 'system', content: systemPrompt },
+      { role: 'system' as const, content: systemPrompt },
       ...historicoFormatado,
-      { role: 'user', content: texto }
+      { role: 'user' as const, content: texto }
     ]
 
-    // 8. LOG OBRIGATÓRIO
-    console.log('[v0] SYSTEM PROMPT:', systemPrompt)
-    console.log('[IA] HISTÓRICO ENVIADO:', JSON.stringify(messages, null, 2))
+    // CORREÇÃO 3: VALIDAR MESSAGES ARRAY
+    console.log('[v0] MESSAGES ARRAY VALIDAÇÃO:')
+    console.log('[v0] Total de mensagens:', messages.length)
+    console.log('[v0] Primeira mensagem role:', messages[0]?.role)
+    console.log('[v0] Última mensagem role:', messages[messages.length - 1]?.role)
+    console.log('[v0] Última mensagem content:', messages[messages.length - 1]?.content?.substring(0, 50) + '...')
+
+    // Validar que nenhuma mensagem é undefined
+    const hasUndefined = messages.some(msg => !msg.role || !msg.content)
+    if (hasUndefined) {
+      console.error('[v0] ERRO CRÍTICO: Mensagens contêm valores undefined!')
+      messages.forEach((msg, i) => {
+        if (!msg.role || !msg.content) {
+          console.error(`[v0] MENSAGEM ${i} INVÁLIDA:`, msg)
+        }
+      })
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+    console.log('[v0] MESSAGES VALIDADO - Todas as mensagens têm role e content ✓')
+
+    // CORREÇÃO 4: VALIDAR OPENAI API KEY
+    const openaiKey = process.env.OPENAI_API_KEY
+    if (!openaiKey) {
+      console.error('[v0] ERRO CRÍTICO: OPENAI_API_KEY não está configurada!')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+    console.log('[v0] OPENAI_API_KEY configurada ✓')
+
+    // 8. LOG OBRIGATÓRIO COM VALIDAÇÕES
+    console.log('[v0] ========== ENVIANDO PARA OPENAI ==========')
+    console.log('[v0] Model: gpt-4o-mini')
+    console.log('[v0] Messages count:', messages.length)
+    console.log('[v0] System prompt:', systemPrompt.substring(0, 100) + '...')
+    console.log('[v0] Contexto externo:', contextoExterno ? `${contextoExterno.length} chars` : 'NENHUM')
+    console.log('[v0] ==========================================')
+
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+        'Authorization': `Bearer ${openaiKey}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
@@ -170,6 +215,14 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
         max_tokens: 500
       })
     })
+
+    // CORREÇÃO 5: VALIDAR RESPOSTA DA OPENAI
+    if (!response.ok) {
+      const errorText = await response.text()
+      console.error('[v0] ERRO OpenAI Status:', response.status)
+      console.error('[v0] ERRO OpenAI Response:', errorText)
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
 
     const openaiData = await response.json()
 
