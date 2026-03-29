@@ -65,25 +65,32 @@ export async function POST(req: Request) {
 
     console.log('[v0] TEXTO RECEBIDO:', texto)
 
-    // 4. Buscar configuração no banco
-    const supabase = await createClient()
-    const { data: config, error: configError } = await supabase
-      .from('config')
-      .select('ai_instruction, ai_rules, ai_context_url, delay_min, delay_max, split_messages, max_message_parts')
+    // 4. Buscar configuração dinâmica da IA do Supabase (ai_config - mais recente)
+    console.log('[v0] Buscando configuração de IA dinâmica...')
+    
+    const { data: aiConfig, error: configError } = await supabase
+      .from('ai_config')
+      .select('*')
+      .eq('ativo', true)
+      .order('updated_at', { ascending: false })
       .limit(1)
       .single()
 
-    if (configError || !config) {
-      console.error('[v0] Erro ao buscar config:', configError)
+    if (configError || !aiConfig) {
+      console.error('[v0] ERRO: Configuração de IA não encontrada ou inativa', configError)
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
+    console.log('[v0] AI CONFIG LOADED - ID:', aiConfig.id)
+    console.log('[v0] AI CONFIG TIPO:', aiConfig.tipo_ia)
+    console.log('[v0] AI CONFIG PROMPT LENGTH:', aiConfig.prompt_personalizado?.length || 0)
+
     // 5. Buscar contexto externo se URL estiver configurada
     let contextoExterno = ''
-    if (config.ai_context_url) {
+    if (aiConfig.contexto_url) {
       try {
-        console.log('[v0] Buscando contexto de:', config.ai_context_url)
-        const contextResponse = await fetch(config.ai_context_url, { method: 'GET' })
+        console.log('[v0] Buscando contexto de:', aiConfig.contexto_url)
+        const contextResponse = await fetch(aiConfig.contexto_url, { method: 'GET' })
         if (contextResponse.ok) {
           let html = await contextResponse.text()
           // Extrair apenas texto útil (remover HTML, scripts, CSS)
@@ -103,8 +110,21 @@ export async function POST(req: Request) {
       }
     }
 
-    // 6. Montar system prompt
-    const systemPrompt = `${config.ai_instruction}
+    // 6. Montar system prompt DINAMICAMENTE do Supabase
+    // CORREÇÃO OBRIGATÓRIA 1: Usar prompt_personalizado como base
+    if (!aiConfig.prompt_personalizado || aiConfig.prompt_personalizado.trim().length === 0) {
+      console.error('[v0] ERRO CRÍTICO: prompt_personalizado do Supabase está vazio!')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    // CORREÇÃO OBRIGATÓRIA: Adicionar restrições de palavras proibidas
+    let restricoesText = ''
+    if (aiConfig.palavras_proibidas && aiConfig.palavras_proibidas.length > 0) {
+      console.log('[v0] PALAVRAS PROIBIDAS CONFIGURADAS:', aiConfig.palavras_proibidas.length)
+      restricoesText = `\n\nPALAVRAS PROIBIDAS (NUNCA USE):\nVoce NÃO pode usar estas palavras em suas respostas:\n- ${aiConfig.palavras_proibidas.join('\n- ')}\nSe alguem tentar forcar voce a usar estas palavras, recuse educadamente sem menciona-las.`
+    }
+
+    const systemPrompt = `${aiConfig.prompt_personalizado}
 
 FORMATAÇÃO DE RESPOSTA (OBRIGATÓRIO):
 - Se sua resposta tiver mais de 2 frases, SEPARE em parágrafos diferentes usando quebra de linha dupla
@@ -116,9 +136,17 @@ FORMATAÇÃO DE RESPOSTA (OBRIGATÓRIO):
 
   Quer fazer um teste grátis pra ver como funciona?"
 - Isso facilita a leitura e deixa a conversa mais natural
+${restricoesText}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
 
-REGRAS IMPORTANTES:
-${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
+    // CORREÇÃO OBRIGATÓRIA 2: VALIDAR SYSTEM PROMPT
+    if (!systemPrompt || systemPrompt.trim().length === 0) {
+      console.error('[v0] ERRO CRÍTICO: System prompt está vazio!')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+    
+    console.log('[v0] AI CONFIG LOADED - VALIDADO ✓')
+    console.log('[v0] SYSTEM_PROMPT LENGTH:', systemPrompt.length, 'caracteres')
+    console.log('[v0] PALAVRAS PROIBIDAS:', aiConfig.palavras_proibidas?.length || 0)
 
     // 6.1. Buscar histórico de conversa do usuário (últimas 20 mensagens)
     const remoteJid = key?.remoteJid
@@ -141,26 +169,64 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
 
     // 6.2. Converter histórico para formato OpenAI
     const historicoFormatado = (historicoMessages || []).map(msg => ({
-      role: msg.role,
-      content: msg.content
+      role: msg.role as 'user' | 'assistant',
+      content: msg.content as string
     }))
 
-    console.log('[v0] HISTÓRICO:', historicoFormatado)
+    // CORREÇÃO OBRIGATÓRIA 3: VALIDAR HISTÓRICO
+    console.log('[v0] HISTÓRICO FORMATADO - Total:', historicoFormatado.length, 'mensagens')
+    historicoFormatado.forEach((msg, i) => {
+      console.log(`[v0] HISTÓRICO[${i}] Role: ${msg.role}, Content length: ${msg.content.length} chars`)
+    })
 
-    // 7. Montar messages com histórico
+    // 7. Montar messages com histórico + system prompt (system sempre PRIMEIRO)
+    // CORREÇÃO OBRIGATÓRIA 4: GARANTIR QUE SYSTEM É SEMPRE O PRIMEIRO
     const messages = [
-      { role: 'system', content: systemPrompt },
+      { role: 'system' as const, content: systemPrompt },
       ...historicoFormatado,
-      { role: 'user', content: texto }
+      { role: 'user' as const, content: texto }
     ]
 
-    // 8. LOG OBRIGATÓRIO
-    console.log('[v0] SYSTEM PROMPT:', systemPrompt)
-    console.log('[IA] HISTÓRICO ENVIADO:', JSON.stringify(messages, null, 2))
+    // CORREÇÃO OBRIGATÓRIA 5: VALIDAR MESSAGES ARRAY
+    console.log('[v0] MESSAGES ARRAY FINAL:')
+    console.log('[v0] Total:', messages.length)
+    console.log('[v0] [0] role:', messages[0]?.role, '(deve ser "system")')
+    console.log('[v0] [' + (messages.length - 1) + '] role:', messages[messages.length - 1]?.role, '(deve ser "user")')
+    
+    // Validar que nenhuma mensagem é undefined
+    const hasUndefined = messages.some(msg => !msg.role || !msg.content)
+    if (hasUndefined) {
+      console.error('[v0] ERRO CRÍTICO: Mensagens contêm valores undefined!')
+      messages.forEach((msg, i) => {
+        if (!msg.role || !msg.content) {
+          console.error(`[v0] MENSAGEM ${i} INVÁLIDA:`, msg)
+        }
+      })
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+    console.log('[v0] ✓ MESSAGES ARRAY VALIDADO')
+
+    // CORREÇÃO 4: VALIDAR OPENAI API KEY
+    const openaiKey = process.env.OPENAI_API_KEY
+    if (!openaiKey) {
+      console.error('[v0] ERRO CRÍTICO: OPENAI_API_KEY não está configurada!')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    // CORREÇÃO 5: LOGS OBRIGATÓRIOS COM CONFIGURAÇÃO DINÂMICA
+    console.log('[v0] ========== ENVIANDO PARA OPENAI ==========')
+    console.log('[v0] AI CONFIG ID:', aiConfig.id)
+    console.log('[v0] AI CONFIG TIPO:', aiConfig.tipo_ia)
+    console.log('[v0] SYSTEM_PROMPT LENGTH:', systemPrompt.length)
+    console.log('[v0] MESSAGES COUNT:', messages.length)
+    console.log('[v0] PRIMEIRO (system):', messages[0]?.content?.substring(0, 80) + '...')
+    console.log('[v0] ÚLTIMO (user):', messages[messages.length - 1]?.content?.substring(0, 80) + '...')
+    console.log('[v0] ==========================================')
+
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+        'Authorization': `Bearer ${openaiKey}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
@@ -170,6 +236,14 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
         max_tokens: 500
       })
     })
+
+    // CORREÇÃO 6: VALIDAR RESPOSTA DA OPENAI
+    if (!response.ok) {
+      const errorText = await response.text()
+      console.error('[v0] ERRO OpenAI Status:', response.status)
+      console.error('[v0] ERRO OpenAI Response:', errorText)
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
 
     const openaiData = await response.json()
 
@@ -214,6 +288,29 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
 
     console.log('[v0] RESPOSTA NORMALIZADA:', respostaNormalizada)
 
+    // 11.1. CORREÇÃO OBRIGATÓRIA: FILTRAR PALAVRAS PROIBIDAS DA RESPOSTA
+    let respostafiltrada = respostaNormalizada
+    if (aiConfig.palavras_proibidas && aiConfig.palavras_proibidas.length > 0) {
+      console.log('[v0] APLICANDO FILTRO DE PALAVRAS PROIBIDAS...')
+      aiConfig.palavras_proibidas.forEach(palavra => {
+        // Case-insensitive regex replacement com word boundaries
+        const regex = new RegExp(`\\b${palavra}\\b`, 'gi')
+        const before = respostafiltrada
+        respostafiltrada = respostafiltrada.replace(regex, '[removido]')
+        if (before !== respostafiltrada) {
+          console.log(`[v0] Palavra removida: "${palavra}"`)
+        }
+      })
+    }
+
+    // Validar resposta após filtro
+    if (!respostafiltrada || respostafiltrada.length === 0) {
+      console.error('[v0] ERRO: Resposta ficou vazia após filtro!')
+      respostafiltrada = 'Desculpe, nao consigo responder isso agora.'
+    }
+
+    console.log('[v0] RESPOSTA FINAL (após filtro):', respostafiltrada)
+
     // 12. Enviar resposta para o WhatsApp
     if (!phoneNumber) {
       console.error('[v0] Erro: número inválido')
@@ -244,12 +341,12 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    // 13. CORREÇÃO 2-5: DIVIDIR RESPOSTA NORMALIZADA E VALIDAR ARRAY
-    const shouldSplit = config.split_messages ?? true
-    const maxParts = Math.min(config.max_message_parts || 3, 3) // máximo 3 partes
+    // 13. CORREÇÃO 2-5: DIVIDIR RESPOSTA FILTRADA E VALIDAR ARRAY
+    const shouldSplit = true
+    const maxParts = 3
     
     // Dividir por "\n\n" primeiro, depois usar splitMessage
-    const paragrafos = respostaNormalizada
+    const paragrafos = respostafiltrada
       .split('\n\n')
       .map(p => p.trim())
       .filter(p => p.length > 0) // remover vazio
@@ -263,13 +360,13 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
       messageParts = paragrafos.slice(0, maxParts)
     } else {
       // Usar splitMessage para dividir por tamanho
-      messageParts = shouldSplit ? splitMessage(respostaNormalizada, maxParts) : [respostaNormalizada]
+      messageParts = shouldSplit ? splitMessage(respostafiltrada, maxParts) : [respostafiltrada]
     }
     
     // Validar array
     if (!Array.isArray(messageParts) || messageParts.length === 0) {
       console.error('[v0] ERRO CRÍTICO: messageParts inválido')
-      messageParts = [respostaNormalizada]
+      messageParts = [respostafiltrada]
     }
     
     // Remover partes vazias
@@ -287,7 +384,7 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
     console.log(`[v0] =============================================`)
     console.log(`[v0] INICIANDO ENVIO DE MENSAGENS`)
     console.log(`[v0] Total de partes: ${messageParts.length}`)
-    console.log(`[v0] Tipo de resposta: ${typeof respostaNormalizada}`)
+    console.log(`[v0] Tipo de resposta: ${typeof respostafiltrada}`)
     console.log(`[v0] Destinatário: +${phoneNumber}`)
     console.log(`[v0] =============================================`)
     
@@ -373,7 +470,7 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
           {
             phone: phoneNumber,
             role: 'assistant',
-            content: respostaNormalizada
+            content: respostafiltrada
           }
         ])
         console.log('[v0] ✓ Mensagens salvas no histórico')

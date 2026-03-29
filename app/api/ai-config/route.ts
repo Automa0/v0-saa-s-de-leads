@@ -14,28 +14,28 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     
     const {
-      ai_prompt,
-      delay_min = 15,
-      delay_max = 25,
-      ai_rules = '',
-      ai_instruction = '',
-      ai_context_url = '',
-      split_messages = true,
-      max_message_parts = 3,
+      prompt_personalizado,
+      delay_min = 2,
+      delay_max = 5,
+      tipo_ia = 'openai',
+      contexto_url = '',
+      palavras_proibidas = [],
+      ativo = true,
     } = body
 
     // Validar dados
-    if (!ai_prompt) {
+    if (!prompt_personalizado) {
       return NextResponse.json(
-        { error: 'Instrucao da IA e obrigatoria' },
+        { error: 'Prompt personalizado e obrigatorio' },
         { status: 400 }
       )
     }
 
-    // Verificar se ja existe config (pega o primeiro registro)
+    // Verificar se ja existe config para este usuario
     const { data: existingConfigs } = await supabase
-      .from('config')
+      .from('ai_config')
       .select('id')
+      .eq('user_id', user.id)
       .limit(1)
 
     const existingConfig = existingConfigs?.[0]
@@ -45,52 +45,53 @@ export async function POST(req: NextRequest) {
     if (existingConfig) {
       // Atualizar configuracao existente
       result = await supabase
-        .from('config')
+        .from('ai_config')
         .update({
-          ai_prompt,
+          prompt_personalizado,
           delay_min,
           delay_max,
-          ai_rules,
-          ai_instruction,
-          ai_context_url,
-          split_messages,
-          max_message_parts,
+          tipo_ia,
+          contexto_url,
+          palavras_proibidas,
+          ativo,
+          updated_at: new Date().toISOString(),
         })
         .eq('id', existingConfig.id)
+        .eq('user_id', user.id)
         .select()
     } else {
       // Criar nova configuracao
       result = await supabase
-        .from('config')
+        .from('ai_config')
         .insert({
-          ai_prompt,
+          user_id: user.id,
+          prompt_personalizado,
           delay_min,
           delay_max,
-          ai_rules,
-          ai_instruction,
-          ai_context_url,
-          split_messages,
-          max_message_parts,
+          tipo_ia,
+          contexto_url,
+          palavras_proibidas,
+          ativo,
         })
         .select()
     }
 
     if (result.error) {
-      console.error('[v0] Erro ao salvar config:', result.error)
+      console.error('[v0] Erro ao salvar ai_config:', result.error)
       return NextResponse.json(
         { error: 'Erro ao salvar configuracoes' },
         { status: 500 }
       )
     }
 
-    console.log('[v0] Config salva:', result.data)
+    console.log('[v0] ai_config salva para user:', user.id)
 
     return NextResponse.json({
       success: true,
       config: result.data?.[0] || result.data,
     })
   } catch (error) {
-    console.error('[v0] Erro na rota de config:', error)
+    console.error('[v0] Erro na rota de ai_config:', error)
     return NextResponse.json(
       { error: 'Erro ao processar requisicao' },
       { status: 500 }
@@ -102,16 +103,22 @@ export async function GET() {
   try {
     const supabase = await createClient()
 
-    // Buscar a primeira config da tabela (sem filtros)
+    // Verificar autenticacao
+    const { data: { user }, error: userError } = await supabase.auth.getUser()
+    if (userError || !user) {
+      return NextResponse.json({ error: 'Nao autenticado' }, { status: 401 })
+    }
+
+    // Buscar config do usuario atual (RLS garante acesso apenas aos proprios dados)
     const { data: configs, error } = await supabase
-      .from('config')
+      .from('ai_config')
       .select('*')
+      .eq('user_id', user.id)
+      .order('updated_at', { ascending: false })
       .limit(1)
 
-    console.log('[v0] CONFIG CARREGADA:', configs)
-
     if (error) {
-      console.error('[v0] Erro ao buscar config:', error)
+      console.error('[v0] Erro ao buscar ai_config:', error)
       return NextResponse.json(
         { error: 'Erro ao buscar configuracoes' },
         { status: 500 }
@@ -125,7 +132,7 @@ export async function GET() {
       config,
     })
   } catch (error) {
-    console.error('[v0] Erro na rota GET de config:', error)
+    console.error('[v0] Erro na rota GET de ai_config:', error)
     return NextResponse.json(
       { error: 'Erro ao processar requisicao' },
       { status: 500 }
