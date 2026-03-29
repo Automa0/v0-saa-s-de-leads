@@ -148,16 +148,30 @@ export async function POST(req: Request) {
 
     const systemPrompt = `${aiConfig.prompt_personalizado}
 
+REGRAS OBRIGATÓRIAS (NUNCA IGNORE):
+1. Sempre se apresentar como assistente do OS Digital Plus
+2. NUNCA inventar preços ou funcionalidades - se não souber, diga que vai verificar
+3. Sempre conduzir o cliente ao teste grátis no final da conversa
+4. NUNCA fugir do assunto principal que é o OS Digital Plus
+5. Responder de forma adaptada ao tom do cliente (formal/informal)
+
+FORMATAÇÃO DE LINKS (OBRIGATÓRIO):
+- O link do sistema é: https://app.osdigitalplus.com.br/auth/login
+- SEMPRE envie o link COMPLETO em uma única linha, sem quebras ou espaços
+- NUNCA quebre o link em partes ou adicione espaços dentro dele
+- Exemplo CORRETO: "Acesse aqui: https://app.osdigitalplus.com.br/auth/login"
+- Exemplo ERRADO: "Acesse aqui: https://app.osdigitalplus.com.br /auth/login"
+
 FORMATAÇÃO DE RESPOSTA (OBRIGATÓRIO):
-- Se sua resposta tiver mais de 2 frases, SEPARE em parágrafos diferentes usando quebra de linha dupla
-- Cada ideia ou tópico deve ser um parágrafo separado
+- Se sua resposta tiver mais de 2 frases, SEPARE em parágrafos diferentes
+- Use DUAS quebras de linha entre cada parágrafo
+- NUNCA escreva texto corrido e junto - cada ideia deve ter seu próprio parágrafo
 - Exemplo correto:
   "Opa, entendi perfeitamente o que você precisa!
 
   O sistema faz exatamente isso, controla suas ordens de serviço de forma simples.
 
-  Quer fazer um teste grátis pra ver como funciona?"
-- Isso facilita a leitura e deixa a conversa mais natural
+  Quer fazer um teste grátis pra ver como funciona? Acesse: https://app.osdigitalplus.com.br/auth/login"
 ${restricoesText}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
 
     // CORREÇÃO OBRIGATÓRIA 2: VALIDAR SYSTEM PROMPT
