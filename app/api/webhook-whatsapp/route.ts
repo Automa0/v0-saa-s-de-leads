@@ -69,15 +69,15 @@ export async function POST(req: Request) {
     const supabase = await createClient()
 
     // 4.1. Buscar configuração dinâmica da IA do Supabase (ai_config - mais recente)
-    console.log('[v0] Buscando configuração de IA dinâmica...')
+    // CORREÇÃO OBRIGATÓRIA: Remover filtro por ativo e buscar apenas a mais recente
+    console.log('[v0] Buscando configuração de IA mais recente...')
     
     const { data: aiConfig, error: configError } = await supabase
       .from('ai_config')
       .select('*')
-      .eq('ativo', true)
       .order('updated_at', { ascending: false })
       .limit(1)
-      .maybeSingle()
+      .single()
 
     if (configError) {
       console.error('[v0] ERRO ao buscar config:', configError)
@@ -85,14 +85,21 @@ export async function POST(req: Request) {
     }
 
     if (!aiConfig) {
-      console.error('[v0] ERRO CRÍTICO: Nenhuma configuração de IA ativa encontrada!')
-      console.error('[v0] Execute o script create-default-ai-config.sql para criar uma configuração padrão')
+      console.error('[v0] ERRO CRÍTICO: Nenhuma configuração de IA encontrada!')
+      console.error('[v0] Crie uma configuração através do painel admin')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    console.log('[v0] AI CONFIG LOADED - ID:', aiConfig.id)
+    // VALIDAÇÃO OBRIGATÓRIA
+    if (!aiConfig.prompt_personalizado || aiConfig.prompt_personalizado.trim().length === 0) {
+      console.error('[v0] ERRO CRÍTICO: system_prompt vazio na configuração!')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    // LOG OBRIGATÓRIO
+    console.log('[v0] CONFIG ENCONTRADA:', aiConfig.id)
     console.log('[v0] AI CONFIG TIPO:', aiConfig.tipo_ia)
-    console.log('[v0] AI CONFIG PROMPT LENGTH:', aiConfig.prompt_personalizado?.length || 0)
+    console.log('[v0] AI CONFIG PROMPT LENGTH:', aiConfig.prompt_personalizado.length, 'caracteres')
 
     // 5. Buscar contexto externo se URL estiver configurada
     let contextoExterno = ''
