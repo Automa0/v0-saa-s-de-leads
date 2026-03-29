@@ -65,6 +65,8 @@ export function formatFinalMessage(texto: string): string {
   // PASSO 2: NORMALIZAÇÃO DE TEXTO (SEM LINKS)
   textoComPlaceholders = textoComPlaceholders
     .replace(/\.([A-Za-z])/g, '. $1') // espaço após ponto
+    .replace(/!([A-Za-z])/g, '! $1') // espaço após exclamação
+    .replace(/\?([A-Za-z])/g, '? $1') // espaço após interrogação
     .replace(/\s+\./g, '.') // remover espaços antes de ponto
     .replace(/\s+/g, ' ') // normalizar espaços
     .trim()
@@ -77,16 +79,25 @@ export function formatFinalMessage(texto: string): string {
   // PASSO 4: REMOVER MARKDOWN
   textoRestaurado = textoRestaurado.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$2')
   
-  // PASSO 5: ISOLAR LINKS
+  // PASSO 5: GARANTIR ESPAÇO APÓS LINKS (CORREÇÃO CRÍTICA)
+  textoRestaurado = textoRestaurado.replace(/(https?:\/\/[^\s]+)([A-Za-z])/g, '$1 $2')
+  
+  // PASSO 6: ISOLAR LINKS EM LINHA PRÓPRIA
   textoRestaurado = textoRestaurado.replace(/(https?:\/\/[^\s]+)/g, '\n$1\n')
   
-  // PASSO 6: NORMALIZAR QUEBRAS (máximo 2)
+  // PASSO 7: GARANTIR ESPAÇO APÓS QUEBRA DE LINHA
+  textoRestaurado = textoRestaurado.replace(/\n([A-Za-z])/g, '\n$1')
+  
+  // PASSO 8: NORMALIZAR QUEBRAS (máximo 2)
   textoRestaurado = textoRestaurado.replace(/\n{3,}/g, '\n\n')
   
-  // PASSO 7: TRIM FINAL
+  // PASSO 9: REMOVER ESPAÇOS DUPLICADOS
+  textoRestaurado = textoRestaurado.replace(/\s{2,}/g, ' ')
+  
+  // PASSO 10: TRIM FINAL
   const textoFinal = textoRestaurado.trim()
   
-  // PASSO 9: LOG OBRIGATÓRIO
+  // PASSO 11: LOG OBRIGATÓRIO
   console.log('[v0] FINAL_MESSAGE:', textoFinal)
   
   return textoFinal
