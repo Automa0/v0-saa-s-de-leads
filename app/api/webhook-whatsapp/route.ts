@@ -315,8 +315,10 @@ ${restricoesText}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExter
     if (aiConfig.palavras_proibidas && aiConfig.palavras_proibidas.length > 0) {
       console.log('[v0] APLICANDO FILTRO DE PALAVRAS PROIBIDAS...')
       aiConfig.palavras_proibidas.forEach(palavra => {
-        // Case-insensitive regex replacement com word boundaries
-        const regex = new RegExp(`\\b${palavra}\\b`, 'gi')
+        // Escapar caracteres especiais de regex para evitar erros
+        const palavraEscapada = palavra.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        // Case-insensitive replacement (sem word boundaries para evitar problemas)
+        const regex = new RegExp(palavraEscapada, 'gi')
         const before = respostafiltrada
         respostafiltrada = respostafiltrada.replace(regex, '[removido]')
         if (before !== respostafiltrada) {
