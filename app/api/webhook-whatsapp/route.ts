@@ -3,8 +3,28 @@ import { splitMessage, getRandomDelay, sendMessage, sleep, sendTypingStatus, get
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(req: Request) {
+  // LOG IMEDIATO - PRIMEIRA COISA QUE EXECUTA
+  console.log("[v0] ========================================")
+  console.log("[v0] WEBHOOK RECEBIDO!")
+  console.log("[v0] TIMESTAMP:", new Date().toISOString())
+  console.log("[v0] METHOD:", req.method)
+  console.log("[v0] URL:", req.url)
+  console.log("[v0] HEADERS:", JSON.stringify(Object.fromEntries(req.headers.entries())))
+  console.log("[v0] ========================================")
+
   try {
-    const body = await req.json()
+    const rawBody = await req.text()
+    console.log("[v0] RAW BODY (texto):", rawBody)
+    
+    // Tentar parsear JSON
+    let body: Record<string, unknown> = {}
+    try {
+      body = JSON.parse(rawBody)
+      console.log("[v0] BODY PARSEADO COM SUCESSO")
+    } catch (parseError) {
+      console.error("[v0] ERRO AO PARSEAR JSON:", parseError)
+      return new Response(JSON.stringify({ success: false, error: "JSON inválido" }), { status: 400 })
+    }
 
     console.log("[v0] BODY COMPLETO:", JSON.stringify(body, null, 2))
 
@@ -370,5 +390,14 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
 }
 
 export async function GET() {
-  return new Response(JSON.stringify({ status: 'ok' }), { status: 200 })
+  console.log("[v0] GET /api/webhook-whatsapp chamado")
+  return new Response(JSON.stringify({ 
+    status: 'ok',
+    message: 'Webhook ativo e pronto para receber mensagens',
+    timestamp: new Date().toISOString(),
+    endpoint: '/api/webhook-whatsapp'
+  }), { 
+    status: 200,
+    headers: { 'Content-Type': 'application/json' }
+  })
 }
