@@ -65,25 +65,32 @@ export async function POST(req: Request) {
 
     console.log('[v0] TEXTO RECEBIDO:', texto)
 
-    // 4. Buscar configuração no banco
-    const supabase = await createClient()
-    const { data: config, error: configError } = await supabase
-      .from('config')
-      .select('ai_instruction, ai_rules, ai_context_url, delay_min, delay_max, split_messages, max_message_parts')
+    // 4. Buscar configuração dinâmica da IA do Supabase (ai_config - mais recente)
+    console.log('[v0] Buscando configuração de IA dinâmica...')
+    
+    const { data: aiConfig, error: configError } = await supabase
+      .from('ai_config')
+      .select('*')
+      .eq('ativo', true)
+      .order('updated_at', { ascending: false })
       .limit(1)
       .single()
 
-    if (configError || !config) {
-      console.error('[v0] Erro ao buscar config:', configError)
+    if (configError || !aiConfig) {
+      console.error('[v0] ERRO: Configuração de IA não encontrada ou inativa', configError)
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
+    console.log('[v0] AI CONFIG LOADED - ID:', aiConfig.id)
+    console.log('[v0] AI CONFIG TIPO:', aiConfig.tipo_ia)
+    console.log('[v0] AI CONFIG PROMPT LENGTH:', aiConfig.prompt_personalizado?.length || 0)
+
     // 5. Buscar contexto externo se URL estiver configurada
     let contextoExterno = ''
-    if (config.ai_context_url) {
+    if (aiConfig.contexto_url) {
       try {
-        console.log('[v0] Buscando contexto de:', config.ai_context_url)
-        const contextResponse = await fetch(config.ai_context_url, { method: 'GET' })
+        console.log('[v0] Buscando contexto de:', aiConfig.contexto_url)
+        const contextResponse = await fetch(aiConfig.contexto_url, { method: 'GET' })
         if (contextResponse.ok) {
           let html = await contextResponse.text()
           // Extrair apenas texto útil (remover HTML, scripts, CSS)
@@ -103,8 +110,14 @@ export async function POST(req: Request) {
       }
     }
 
-    // 6. Montar system prompt
-    const systemPrompt = `${config.ai_instruction}
+    // 6. Montar system prompt DINAMICAMENTE do Supabase
+    // CORREÇÃO OBRIGATÓRIA 1: Usar prompt_personalizado como base
+    if (!aiConfig.prompt_personalizado || aiConfig.prompt_personalizado.trim().length === 0) {
+      console.error('[v0] ERRO CRÍTICO: prompt_personalizado do Supabase está vazio!')
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    const systemPrompt = `${aiConfig.prompt_personalizado}
 
 FORMATAÇÃO DE RESPOSTA (OBRIGATÓRIO):
 - Se sua resposta tiver mais de 2 frases, SEPARE em parágrafos diferentes usando quebra de linha dupla
@@ -116,17 +129,16 @@ FORMATAÇÃO DE RESPOSTA (OBRIGATÓRIO):
 
   Quer fazer um teste grátis pra ver como funciona?"
 - Isso facilita a leitura e deixa a conversa mais natural
+${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
 
-REGRAS IMPORTANTES:
-${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
-
-    // CORREÇÃO 1: VALIDAR SYSTEM PROMPT
+    // CORREÇÃO OBRIGATÓRIA 2: VALIDAR SYSTEM PROMPT
     if (!systemPrompt || systemPrompt.trim().length === 0) {
       console.error('[v0] ERRO CRÍTICO: System prompt está vazio!')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
-    console.log('[v0] SYSTEM PROMPT VALIDADO ✓')
-    console.log('[v0] SYSTEM PROMPT LENGTH:', systemPrompt.length, 'caracteres')
+    
+    console.log('[v0] AI CONFIG LOADED - VALIDADO ✓')
+    console.log('[v0] SYSTEM_PROMPT LENGTH:', systemPrompt.length, 'caracteres')
 
     // 6.1. Buscar histórico de conversa do usuário (últimas 20 mensagens)
     const remoteJid = key?.remoteJid
@@ -153,26 +165,26 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
       content: msg.content as string
     }))
 
-    // CORREÇÃO 2: VALIDAR HISTÓRICO
+    // CORREÇÃO OBRIGATÓRIA 3: VALIDAR HISTÓRICO
     console.log('[v0] HISTÓRICO FORMATADO - Total:', historicoFormatado.length, 'mensagens')
     historicoFormatado.forEach((msg, i) => {
       console.log(`[v0] HISTÓRICO[${i}] Role: ${msg.role}, Content length: ${msg.content.length} chars`)
     })
 
-    // 7. Montar messages com histórico + system prompt
+    // 7. Montar messages com histórico + system prompt (system sempre PRIMEIRO)
+    // CORREÇÃO OBRIGATÓRIA 4: GARANTIR QUE SYSTEM É SEMPRE O PRIMEIRO
     const messages = [
       { role: 'system' as const, content: systemPrompt },
       ...historicoFormatado,
       { role: 'user' as const, content: texto }
     ]
 
-    // CORREÇÃO 3: VALIDAR MESSAGES ARRAY
-    console.log('[v0] MESSAGES ARRAY VALIDAÇÃO:')
-    console.log('[v0] Total de mensagens:', messages.length)
-    console.log('[v0] Primeira mensagem role:', messages[0]?.role)
-    console.log('[v0] Última mensagem role:', messages[messages.length - 1]?.role)
-    console.log('[v0] Última mensagem content:', messages[messages.length - 1]?.content?.substring(0, 50) + '...')
-
+    // CORREÇÃO OBRIGATÓRIA 5: VALIDAR MESSAGES ARRAY
+    console.log('[v0] MESSAGES ARRAY FINAL:')
+    console.log('[v0] Total:', messages.length)
+    console.log('[v0] [0] role:', messages[0]?.role, '(deve ser "system")')
+    console.log('[v0] [' + (messages.length - 1) + '] role:', messages[messages.length - 1]?.role, '(deve ser "user")')
+    
     // Validar que nenhuma mensagem é undefined
     const hasUndefined = messages.some(msg => !msg.role || !msg.content)
     if (hasUndefined) {
@@ -184,7 +196,7 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
       })
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
-    console.log('[v0] MESSAGES VALIDADO - Todas as mensagens têm role e content ✓')
+    console.log('[v0] ✓ MESSAGES ARRAY VALIDADO')
 
     // CORREÇÃO 4: VALIDAR OPENAI API KEY
     const openaiKey = process.env.OPENAI_API_KEY
@@ -192,14 +204,15 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
       console.error('[v0] ERRO CRÍTICO: OPENAI_API_KEY não está configurada!')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
-    console.log('[v0] OPENAI_API_KEY configurada ✓')
 
-    // 8. LOG OBRIGATÓRIO COM VALIDAÇÕES
+    // CORREÇÃO 5: LOGS OBRIGATÓRIOS COM CONFIGURAÇÃO DINÂMICA
     console.log('[v0] ========== ENVIANDO PARA OPENAI ==========')
-    console.log('[v0] Model: gpt-4o-mini')
-    console.log('[v0] Messages count:', messages.length)
-    console.log('[v0] System prompt:', systemPrompt.substring(0, 100) + '...')
-    console.log('[v0] Contexto externo:', contextoExterno ? `${contextoExterno.length} chars` : 'NENHUM')
+    console.log('[v0] AI CONFIG ID:', aiConfig.id)
+    console.log('[v0] AI CONFIG TIPO:', aiConfig.tipo_ia)
+    console.log('[v0] SYSTEM_PROMPT LENGTH:', systemPrompt.length)
+    console.log('[v0] MESSAGES COUNT:', messages.length)
+    console.log('[v0] PRIMEIRO (system):', messages[0]?.content?.substring(0, 80) + '...')
+    console.log('[v0] ÚLTIMO (user):', messages[messages.length - 1]?.content?.substring(0, 80) + '...')
     console.log('[v0] ==========================================')
 
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -216,7 +229,7 @@ ${config.ai_rules}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExte
       })
     })
 
-    // CORREÇÃO 5: VALIDAR RESPOSTA DA OPENAI
+    // CORREÇÃO 6: VALIDAR RESPOSTA DA OPENAI
     if (!response.ok) {
       const errorText = await response.text()
       console.error('[v0] ERRO OpenAI Status:', response.status)
