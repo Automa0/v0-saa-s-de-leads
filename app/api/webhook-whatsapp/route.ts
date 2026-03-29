@@ -310,11 +310,27 @@ ${restricoesText}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExter
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    // Limpar espaços extras
-    respostaNormalizada = respostaNormalizada
+    // CORREÇÃO OBRIGATÓRIA: Proteger links de modificação
+    // Extrair links antes de fazer replace
+    const linkRegex = /(https?:\/\/[^\s]+)/g
+    const links: string[] = []
+    let linkPlaceholder = 0
+    let respostaComPlaceholders = respostaNormalizada.replace(linkRegex, (match) => {
+      links.push(match)
+      return `__LINK_${linkPlaceholder++}__`
+    })
+
+    // Limpar espaços extras (SEM afetar links)
+    respostaComPlaceholders = respostaComPlaceholders
       .trim()
       .replace(/\n\n\n+/g, '\n\n') // remover múltiplas quebras
       .replace(/^\s+|\s+$/gm, '') // remover espaços nas linhas
+      .replace(/\.(\S)/g, '. $1') // CORREÇÃO OBRIGATÓRIA: Espaço após ponto final
+
+    // Restaurar links originais
+    respostaNormalizada = respostaComPlaceholders.replace(/__LINK_(\d+)__/g, (match, index) => {
+      return links[parseInt(index)] || match
+    })
 
     // Validar que não está vazia
     if (!respostaNormalizada || respostaNormalizada.length === 0) {
@@ -323,6 +339,7 @@ ${restricoesText}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExter
     }
 
     console.log('[v0] RESPOSTA NORMALIZADA:', respostaNormalizada)
+    console.log('[v0] LINKS PROTEGIDOS:', links.length)
 
     // 11.1. CORREÇÃO OBRIGATÓRIA: FILTRAR PALAVRAS PROIBIDAS DA RESPOSTA
     let respostafiltrada = respostaNormalizada
@@ -456,6 +473,7 @@ ${restricoesText}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExter
         
         // PASSO 4: ENVIAR MENSAGEM
         console.log(`[v0] [${nParte}/${messageParts.length}] Enviando mensagem (${parte.length} chars)`)
+        console.log(`[v0] [${nParte}/${messageParts.length}] RESPOSTA FINAL:`, parte) // LOG OBRIGATÓRIO
         const success = await sendMessage(
           phoneNumber,
           parte,
