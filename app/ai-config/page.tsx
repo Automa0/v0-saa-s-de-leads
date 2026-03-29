@@ -13,10 +13,12 @@ export default async function AiConfigPage() {
     redirect('/auth/login')
   }
 
-  // Buscar a primeira configuração da tabela config (sem filtros)
+  // Buscar configuracao do usuario atual da tabela ai_config
   const { data: configs } = await supabase
-    .from('config')
+    .from('ai_config')
     .select('*')
+    .eq('user_id', user.id)
+    .order('updated_at', { ascending: false })
     .limit(1)
 
   const config = configs?.[0] || null
