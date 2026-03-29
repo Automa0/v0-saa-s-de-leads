@@ -50,6 +50,72 @@ function formatJid(phoneNumber: string): string {
   return `${cleaned}@s.whatsapp.net`
 }
 
+// FUNÇÃO ÚNICA E OBRIGATÓRIA PARA FORMATAR MENSAGENS WHATSAPP
+export function formatFinalMessage(texto: string): string {
+  if (!texto) return texto
+  
+  // PASSO 1: PROTEGER LINKS (EXTRAIR ANTES DE QUALQUER PROCESSAMENTO)
+  const linkRegex = /(https?:\/\/[^\s]+)/g
+  const links: string[] = []
+  let textoComPlaceholders = texto.replace(linkRegex, (match) => {
+    links.push(match)
+    return `__LINK_${links.length - 1}__`
+  })
+  
+  // PASSO 2: NORMALIZAÇÃO DE TEXTO (SEM LINKS)
+  textoComPlaceholders = textoComPlaceholders
+    .replace(/\.([A-Za-z])/g, '. $1') // espaço após ponto
+    .replace(/\s+\./g, '.') // remover espaços antes de ponto
+    .replace(/\s+/g, ' ') // normalizar espaços
+    .trim()
+  
+  // PASSO 3: RESTAURAR LINKS
+  let textoRestaurado = textoComPlaceholders.replace(/__LINK_(\d+)__/g, (match, index) => {
+    return links[parseInt(index)] || match
+  })
+  
+  // PASSO 4: REMOVER MARKDOWN
+  textoRestaurado = textoRestaurado.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$2')
+  
+  // PASSO 5: ISOLAR LINKS
+  textoRestaurado = textoRestaurado.replace(/(https?:\/\/[^\s]+)/g, '\n$1\n')
+  
+  // PASSO 6: NORMALIZAR QUEBRAS (máximo 2)
+  textoRestaurado = textoRestaurado.replace(/\n{3,}/g, '\n\n')
+  
+  // PASSO 7: TRIM FINAL
+  const textoFinal = textoRestaurado.trim()
+  
+  // PASSO 9: LOG OBRIGATÓRIO
+  console.log('[v0] FINAL_MESSAGE:', textoFinal)
+  
+  return textoFinal
+}
+
+// CORREÇÃO OBRIGATÓRIA: Pós-processamento final da mensagem antes de enviar
+export function formatMessageForWhatsApp(message: string): string {
+  if (!message) return message
+  
+  // PASSO 1: Forçar quebra antes de qualquer link
+  message = message.replace(/(https?:\/\/[^\s]+)/g, '\n$1\n')
+  
+  // PASSO 2: Garantir que não exista texto colado antes do link
+  message = message.replace(/([^\n])(https?:\/\/)/g, '$1\n$2')
+  
+  // PASSO 3: Garantir quebra após link
+  message = message.replace(/(https?:\/\/[^\s]+)([^\n\s])/g, '$1\n$2')
+  
+  // PASSO 4: Normalizar múltiplas quebras (máximo 2)
+  message = message.replace(/\n{3,}/g, '\n\n')
+  
+  // PASSO 5: Trim final
+  message = message.trim()
+  
+  console.log('[v0] MENSAGEM FORMATADA PARA WHATSAPP (final):', message)
+  
+  return message
+}
+
 // Função para enviar status de digitação (presença) - CORRIGIDO COM JID FORMAT
 export async function sendTypingStatus(
   phoneNumber: string,
