@@ -1,32 +1,28 @@
 -- Criar configuração padrão na tabela ai_config se não existir
-INSERT INTO ai_config (
-  user_id,
-  nome,
+INSERT INTO public.ai_config (
   tipo_ia,
   prompt_personalizado,
   contexto_url,
   palavras_proibidas,
+  delay_min,
+  delay_max,
   ativo,
   created_at,
   updated_at
-) VALUES (
-  NULL,
-  'Configuração Padrão',
+) 
+SELECT
   'openai',
   'Você é um assistente inteligente e amigável. Responda de forma natural e conversacional. Seja útil, respeitoso e honesto.',
   NULL,
   ARRAY[]::text[],
+  2,
+  5,
   true,
   NOW(),
   NOW()
-)
-ON CONFLICT DO NOTHING;
-
--- Garantir que pelo menos uma configuração está ativa
-UPDATE ai_config 
-SET ativo = true, updated_at = NOW()
-WHERE id = (
-  SELECT id FROM ai_config 
-  ORDER BY COALESCE(user_id, '00000000-0000-0000-0000-000000000000'::uuid)
-  LIMIT 1
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.ai_config WHERE ativo = true LIMIT 1
 );
+
+-- Confirmação
+SELECT COUNT(*) as "Total de configurações ativas" FROM public.ai_config WHERE ativo = true;
