@@ -77,10 +77,16 @@ export async function POST(req: Request) {
       .eq('ativo', true)
       .order('updated_at', { ascending: false })
       .limit(1)
-      .single()
+      .maybeSingle()
 
-    if (configError || !aiConfig) {
-      console.error('[v0] ERRO: Configuração de IA não encontrada ou inativa', configError)
+    if (configError) {
+      console.error('[v0] ERRO ao buscar config:', configError)
+      return new Response(JSON.stringify({ success: true }), { status: 200 })
+    }
+
+    if (!aiConfig) {
+      console.error('[v0] ERRO CRÍTICO: Nenhuma configuração de IA ativa encontrada!')
+      console.error('[v0] Execute o script create-default-ai-config.sql para criar uma configuração padrão')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
