@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { splitMessage, getRandomDelay, sendMessage, sleep, sendTypingStatus, getTypingDurationMs, formatMessageForWhatsApp } from '@/lib/message-utils.server'
+import { splitMessage, getRandomDelay, sendMessage, sleep, sendTypingStatus, getTypingDurationMs, formatFinalMessage } from '@/lib/message-utils.server'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(req: Request) {
@@ -367,7 +367,7 @@ ${restricoesText}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExter
 
     // 12. Enviar resposta para o WhatsApp
     if (!phoneNumber) {
-      console.error('[v0] Erro: número inválido')
+      console.error('[v0] Erro: número inv��lido')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
@@ -470,12 +470,11 @@ ${restricoesText}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExter
         console.log(`[v0] [${nParte}/${messageParts.length}] Digitando por ${typingSecs}s...`)
         await sleep(typingDurationMs)
         
-        // PASSO 4: FORMATAR E ENVIAR MENSAGEM
+        // PASSO 4: FORMATAR E ENVIAR MENSAGEM COM FUNÇÃO OBRIGATÓRIA ÚNICA
         console.log(`[v0] [${nParte}/${messageParts.length}] Enviando mensagem (${parte.length} chars)`)
         
-        // CORREÇÃO OBRIGATÓRIA: Aplicar pós-processamento final
-        let parteFormatada = formatMessageForWhatsApp(parte)
-        console.log(`[v0] [${nParte}/${messageParts.length}] RESPOSTA FINAL (formatada):`, parteFormatada)
+        // FUNÇÃO ÚNICA E OBRIGATÓRIA: formatFinalMessage()
+        const parteFormatada = formatFinalMessage(parte)
         
         const success = await sendMessage(
           phoneNumber,
