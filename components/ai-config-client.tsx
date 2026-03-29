@@ -180,6 +180,49 @@ export function AiConfigClient({ currentConfig }: AiConfigClientProps) {
           </div>
         </div>
 
+        {/* Palavras Proibidas (Restricoes) */}
+        <div>
+          <label className="block text-sm font-semibold text-slate-900 mb-2">
+            Palavras que a IA NÃO pode falar
+          </label>
+          <div className="mb-3">
+            <textarea
+              value={formData.palavras_proibidas.join('\n')}
+              onChange={(e) => setFormData({ 
+                ...formData, 
+                palavras_proibidas: e.target.value.split('\n').filter(p => p.trim().length > 0)
+              })}
+              rows={4}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              placeholder="Uma palavra por linha. Ex:&#10;concorrente&#10;contratos&#10;preco"
+            />
+            <p className="text-xs text-slate-500 mt-2">
+              Digite uma palavra por linha. A IA evitara usar estas palavras nas respostas. Exemplo: 'concorrente', 'promocao', 'gratis'.
+            </p>
+          </div>
+          
+          {/* Preview de palavras adicionadas */}
+          {formData.palavras_proibidas.length > 0 && (
+            <div className="flex flex-wrap gap-2 mt-3">
+              {formData.palavras_proibidas.map((palavra, idx) => (
+                <div key={idx} className="inline-flex items-center gap-2 bg-red-100 border border-red-300 rounded-full px-3 py-1">
+                  <span className="text-sm text-red-700 font-medium">{palavra}</span>
+                  <button
+                    type="button"
+                    onClick={() => setFormData({
+                      ...formData,
+                      palavras_proibidas: formData.palavras_proibidas.filter((_, i) => i !== idx)
+                    })}
+                    className="text-red-600 hover:text-red-800 font-bold"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Botao Salvar */}
         <div className="pt-4 border-t border-slate-200">
           <Button

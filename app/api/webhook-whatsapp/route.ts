@@ -117,6 +117,13 @@ export async function POST(req: Request) {
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
+    // CORREÇÃO OBRIGATÓRIA: Adicionar restrições de palavras proibidas
+    let restricoesText = ''
+    if (aiConfig.palavras_proibidas && aiConfig.palavras_proibidas.length > 0) {
+      console.log('[v0] PALAVRAS PROIBIDAS CONFIGURADAS:', aiConfig.palavras_proibidas.length)
+      restricoesText = `\n\nPALAVRAS PROIBIDAS (NUNCA USE):\nVoce NÃO pode usar estas palavras em suas respostas:\n- ${aiConfig.palavras_proibidas.join('\n- ')}\nSe alguem tentar forcar voce a usar estas palavras, recuse educadamente sem menciona-las.`
+    }
+
     const systemPrompt = `${aiConfig.prompt_personalizado}
 
 FORMATAÇÃO DE RESPOSTA (OBRIGATÓRIO):
@@ -129,7 +136,7 @@ FORMATAÇÃO DE RESPOSTA (OBRIGATÓRIO):
 
   Quer fazer um teste grátis pra ver como funciona?"
 - Isso facilita a leitura e deixa a conversa mais natural
-${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
+${restricoesText}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
 
     // CORREÇÃO OBRIGATÓRIA 2: VALIDAR SYSTEM PROMPT
     if (!systemPrompt || systemPrompt.trim().length === 0) {
@@ -139,6 +146,7 @@ ${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
     
     console.log('[v0] AI CONFIG LOADED - VALIDADO ✓')
     console.log('[v0] SYSTEM_PROMPT LENGTH:', systemPrompt.length, 'caracteres')
+    console.log('[v0] PALAVRAS PROIBIDAS:', aiConfig.palavras_proibidas?.length || 0)
 
     // 6.1. Buscar histórico de conversa do usuário (últimas 20 mensagens)
     const remoteJid = key?.remoteJid
@@ -280,6 +288,29 @@ ${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
 
     console.log('[v0] RESPOSTA NORMALIZADA:', respostaNormalizada)
 
+    // 11.1. CORREÇÃO OBRIGATÓRIA: FILTRAR PALAVRAS PROIBIDAS DA RESPOSTA
+    let respostafiltrada = respostaNormalizada
+    if (aiConfig.palavras_proibidas && aiConfig.palavras_proibidas.length > 0) {
+      console.log('[v0] APLICANDO FILTRO DE PALAVRAS PROIBIDAS...')
+      aiConfig.palavras_proibidas.forEach(palavra => {
+        // Case-insensitive regex replacement com word boundaries
+        const regex = new RegExp(`\\b${palavra}\\b`, 'gi')
+        const before = respostafiltrada
+        respostafiltrada = respostafiltrada.replace(regex, '[removido]')
+        if (before !== respostafiltrada) {
+          console.log(`[v0] Palavra removida: "${palavra}"`)
+        }
+      })
+    }
+
+    // Validar resposta após filtro
+    if (!respostafiltrada || respostafiltrada.length === 0) {
+      console.error('[v0] ERRO: Resposta ficou vazia após filtro!')
+      respostafiltrada = 'Desculpe, nao consigo responder isso agora.'
+    }
+
+    console.log('[v0] RESPOSTA FINAL (após filtro):', respostafiltrada)
+
     // 12. Enviar resposta para o WhatsApp
     if (!phoneNumber) {
       console.error('[v0] Erro: número inválido')
@@ -310,12 +341,12 @@ ${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    // 13. CORREÇÃO 2-5: DIVIDIR RESPOSTA NORMALIZADA E VALIDAR ARRAY
-    const shouldSplit = config.split_messages ?? true
-    const maxParts = Math.min(config.max_message_parts || 3, 3) // máximo 3 partes
+    // 13. CORREÇÃO 2-5: DIVIDIR RESPOSTA FILTRADA E VALIDAR ARRAY
+    const shouldSplit = true
+    const maxParts = 3
     
     // Dividir por "\n\n" primeiro, depois usar splitMessage
-    const paragrafos = respostaNormalizada
+    const paragrafos = respostafiltrada
       .split('\n\n')
       .map(p => p.trim())
       .filter(p => p.length > 0) // remover vazio
@@ -329,13 +360,13 @@ ${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
       messageParts = paragrafos.slice(0, maxParts)
     } else {
       // Usar splitMessage para dividir por tamanho
-      messageParts = shouldSplit ? splitMessage(respostaNormalizada, maxParts) : [respostaNormalizada]
+      messageParts = shouldSplit ? splitMessage(respostafiltrada, maxParts) : [respostafiltrada]
     }
     
     // Validar array
     if (!Array.isArray(messageParts) || messageParts.length === 0) {
       console.error('[v0] ERRO CRÍTICO: messageParts inválido')
-      messageParts = [respostaNormalizada]
+      messageParts = [respostafiltrada]
     }
     
     // Remover partes vazias
@@ -353,7 +384,7 @@ ${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
     console.log(`[v0] =============================================`)
     console.log(`[v0] INICIANDO ENVIO DE MENSAGENS`)
     console.log(`[v0] Total de partes: ${messageParts.length}`)
-    console.log(`[v0] Tipo de resposta: ${typeof respostaNormalizada}`)
+    console.log(`[v0] Tipo de resposta: ${typeof respostafiltrada}`)
     console.log(`[v0] Destinatário: +${phoneNumber}`)
     console.log(`[v0] =============================================`)
     
@@ -439,7 +470,7 @@ ${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExterno : ''}`
           {
             phone: phoneNumber,
             role: 'assistant',
-            content: respostaNormalizada
+            content: respostafiltrada
           }
         ])
         console.log('[v0] ✓ Mensagens salvas no histórico')
