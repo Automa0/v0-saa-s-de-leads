@@ -131,9 +131,17 @@ export async function sendMessage(
   evolutionApiKey: string
 ): Promise<boolean> {
   try {
-    // CORREÇÃO 1: FORMATAÇÃO DE TEXTO
-    // Adicionar quebra de linha após ponto final
-    let formattedText = text.replace(/\.\s+/g, '.\n\n')
+    // CORREÇÃO OBRIGATÓRIA: FORMATAÇÃO CORRETA DE TEXTO
+    let formattedText = text
+    
+    // 1) Garantir espaço após ponto final (quando não tem espaço)
+    formattedText = formattedText.replace(/\.(\S)/g, '. $1')
+    
+    // 2) Garantir espaço após vírgula (quando não tem espaço)
+    formattedText = formattedText.replace(/,(\S)/g, ', $1')
+    
+    // 3) Manter espaços entre parágrafos (NÃO remover espaços)
+    // Não usar .replace(/\s/g, '') ou .join('')
     
     console.log('[v0] MENSAGEM ORIGINAL:', text)
     console.log('[v0] MENSAGEM FORMATADA:', formattedText)
