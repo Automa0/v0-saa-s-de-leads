@@ -50,6 +50,30 @@ function formatJid(phoneNumber: string): string {
   return `${cleaned}@s.whatsapp.net`
 }
 
+// CORREÇÃO OBRIGATÓRIA: Pós-processamento final da mensagem antes de enviar
+export function formatMessageForWhatsApp(message: string): string {
+  if (!message) return message
+  
+  // PASSO 1: Forçar quebra antes de qualquer link
+  message = message.replace(/(https?:\/\/[^\s]+)/g, '\n$1\n')
+  
+  // PASSO 2: Garantir que não exista texto colado antes do link
+  message = message.replace(/([^\n])(https?:\/\/)/g, '$1\n$2')
+  
+  // PASSO 3: Garantir quebra após link
+  message = message.replace(/(https?:\/\/[^\s]+)([^\n\s])/g, '$1\n$2')
+  
+  // PASSO 4: Normalizar múltiplas quebras (máximo 2)
+  message = message.replace(/\n{3,}/g, '\n\n')
+  
+  // PASSO 5: Trim final
+  message = message.trim()
+  
+  console.log('[v0] MENSAGEM FORMATADA PARA WHATSAPP (final):', message)
+  
+  return message
+}
+
 // Função para enviar status de digitação (presença) - CORRIGIDO COM JID FORMAT
 export async function sendTypingStatus(
   phoneNumber: string,

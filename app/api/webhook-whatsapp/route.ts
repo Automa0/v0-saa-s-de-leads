@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { splitMessage, getRandomDelay, sendMessage, sleep, sendTypingStatus, getTypingDurationMs } from '@/lib/message-utils.server'
+import { splitMessage, getRandomDelay, sendMessage, sleep, sendTypingStatus, getTypingDurationMs, formatMessageForWhatsApp } from '@/lib/message-utils.server'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(req: Request) {
@@ -471,12 +471,16 @@ ${restricoesText}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExter
         console.log(`[v0] [${nParte}/${messageParts.length}] Digitando por ${typingSecs}s...`)
         await sleep(typingDurationMs)
         
-        // PASSO 4: ENVIAR MENSAGEM
+        // PASSO 4: FORMATAR E ENVIAR MENSAGEM
         console.log(`[v0] [${nParte}/${messageParts.length}] Enviando mensagem (${parte.length} chars)`)
-        console.log(`[v0] [${nParte}/${messageParts.length}] RESPOSTA FINAL:`, parte) // LOG OBRIGATÓRIO
+        
+        // CORREÇÃO OBRIGATÓRIA: Aplicar pós-processamento final
+        let parteFormatada = formatMessageForWhatsApp(parte)
+        console.log(`[v0] [${nParte}/${messageParts.length}] RESPOSTA FINAL (formatada):`, parteFormatada)
+        
         const success = await sendMessage(
           phoneNumber,
-          parte,
+          parteFormatada,
           evolutionUrl,
           evolutionInstance,
           evolutionApiKey
