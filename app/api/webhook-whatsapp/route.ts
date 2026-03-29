@@ -77,16 +77,17 @@ export async function POST(req: Request) {
       .select('*')
       .order('updated_at', { ascending: false })
       .limit(1)
-      .single()
+      .maybeSingle()
 
     if (configError) {
       console.error('[v0] ERRO ao buscar config:', configError)
+      console.error('[v0] Detalhes:', configError.message)
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
     if (!aiConfig) {
       console.error('[v0] ERRO CRÍTICO: Nenhuma configuração de IA encontrada!')
-      console.error('[v0] Crie uma configuração através do painel admin')
+      console.error('[v0] Por favor, crie uma configuração através do painel admin (/ai-config)')
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
