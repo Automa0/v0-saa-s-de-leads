@@ -70,6 +70,7 @@ export async function POST(req: Request) {
 
     // 4.1. Buscar configuração dinâmica da IA do Supabase (ai_config - mais recente)
     // CORREÇÃO OBRIGATÓRIA: Remover filtro por ativo e buscar apenas a mais recente
+    console.log('[v0] TABELA USADA:', 'ai_config')
     console.log('[v0] Buscando configuração de IA mais recente...')
     
     const { data: aiConfig, error: configError } = await supabase
@@ -78,6 +79,10 @@ export async function POST(req: Request) {
       .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle()
+
+    // LOG OBRIGATÓRIO: Resultado bruto
+    console.log('[v0] DATA RAW:', JSON.stringify(aiConfig))
+    console.log('[v0] ERROR RAW:', configError ? JSON.stringify(configError) : 'null')
 
     if (configError) {
       console.error('[v0] ERRO ao buscar config:', configError)
