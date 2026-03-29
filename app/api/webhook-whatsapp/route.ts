@@ -65,7 +65,10 @@ export async function POST(req: Request) {
 
     console.log('[v0] TEXTO RECEBIDO:', texto)
 
-    // 4. Buscar configuração dinâmica da IA do Supabase (ai_config - mais recente)
+    // 4. Inicializar cliente Supabase
+    const supabase = await createClient()
+
+    // 4.1. Buscar configuração dinâmica da IA do Supabase (ai_config - mais recente)
     console.log('[v0] Buscando configuração de IA dinâmica...')
     
     const { data: aiConfig, error: configError } = await supabase
