@@ -295,42 +295,44 @@ ${restricoesText}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExter
     console.log('[v0] RESPOSTA IA (tipo):', typeof resposta)
     console.log('[v0] RESPOSTA IA (conteúdo):', resposta)
 
-    // 11. CORREÇÃO 1: NORMALIZAÇÃO DA RESPOSTA DA IA
-    // Garantir que é uma string válida
-    let respostaNormalizada: string = ''
-    
-    if (typeof resposta === 'string') {
-      console.log('[v0] Resposta é STRING')
-      respostaNormalizada = resposta
-    } else if (Array.isArray(resposta)) {
-      console.log('[v0] Resposta é ARRAY, convertendo para string')
-      respostaNormalizada = resposta.join('\n\n')
-    } else {
-      console.log('[v0] Resposta é tipo inválido:', typeof resposta)
-      return new Response(JSON.stringify({ success: true }), { status: 200 })
-    }
-
-    // CORREÇÃO OBRIGATÓRIA: Proteger links de modificação
-    // Extrair links antes de fazer replace
+    // 11. CORREÇÃO CRÍTICA: ORDEM CORRETA PARA PROTEGER LINKS
+    // PASSO 1: Extrair todos os links PRIMEIRO (antes de qualquer modificação)
     const linkRegex = /(https?:\/\/[^\s]+)/g
     const links: string[] = []
-    let linkPlaceholder = 0
-    let respostaComPlaceholders = respostaNormalizada.replace(linkRegex, (match) => {
+    let resposta_temp = resposta
+    
+    if (typeof resposta === 'string') {
+      resposta_temp = resposta
+    } else if (Array.isArray(resposta)) {
+      resposta_temp = resposta.join('\n\n')
+    }
+    
+    // PASSO 2: Substituir links por placeholders
+    resposta_temp = resposta_temp.replace(linkRegex, (match) => {
       links.push(match)
-      return `__LINK_${linkPlaceholder++}__`
+      return `__LINK_${links.length - 1}__`
     })
+    
+    console.log('[v0] LINKS EXTRAÍDOS:', links.length)
+    console.log('[v0] RESPOSTA COM PLACEHOLDERS:', resposta_temp.substring(0, 100) + '...')
 
-    // Limpar espaços extras (SEM afetar links)
-    respostaComPlaceholders = respostaComPlaceholders
+    // PASSO 3: Normalizar o texto (SEM links)
+    let respostaNormalizada = resposta_temp
       .trim()
       .replace(/\n\n\n+/g, '\n\n') // remover múltiplas quebras
       .replace(/^\s+|\s+$/gm, '') // remover espaços nas linhas
-      .replace(/\.(\S)/g, '. $1') // CORREÇÃO OBRIGATÓRIA: Espaço após ponto final
+      .replace(/\.(\S)/g, '. $1') // espaço após ponto final
+    
+    console.log('[v0] RESPOSTA NORMALIZADA (sem links):', respostaNormalizada.substring(0, 100) + '...')
 
-    // Restaurar links originais
-    respostaNormalizada = respostaComPlaceholders.replace(/__LINK_(\d+)__/g, (match, index) => {
-      return links[parseInt(index)] || match
+    // PASSO 4: Restaurar links ANTES de qualquer outro processamento
+    respostaNormalizada = respostaNormalizada.replace(/__LINK_(\d+)__/g, (match, index) => {
+      const linkRestaurado = links[parseInt(index)] || match
+      console.log(`[v0] Link ${index} restaurado: ${linkRestaurado}`)
+      return linkRestaurado
     })
+    
+    console.log('[v0] RESPOSTA COM LINKS RESTAURADOS:', respostaNormalizada)
 
     // Validar que não está vazia
     if (!respostaNormalizada || respostaNormalizada.length === 0) {
@@ -338,17 +340,14 @@ ${restricoesText}${contextoExterno ? '\n\nCONTEXTO ADICIONAL:\n' + contextoExter
       return new Response(JSON.stringify({ success: true }), { status: 200 })
     }
 
-    console.log('[v0] RESPOSTA NORMALIZADA:', respostaNormalizada)
-    console.log('[v0] LINKS PROTEGIDOS:', links.length)
-
-    // 11.1. CORREÇÃO OBRIGATÓRIA: FILTRAR PALAVRAS PROIBIDAS DA RESPOSTA
+    // PASSO 5: Aplicar filtro de palavras proibidas
     let respostafiltrada = respostaNormalizada
     if (aiConfig.palavras_proibidas && aiConfig.palavras_proibidas.length > 0) {
       console.log('[v0] APLICANDO FILTRO DE PALAVRAS PROIBIDAS...')
       aiConfig.palavras_proibidas.forEach(palavra => {
         // Escapar caracteres especiais de regex para evitar erros
         const palavraEscapada = palavra.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        // Case-insensitive replacement (sem word boundaries para evitar problemas)
+        // Case-insensitive replacement
         const regex = new RegExp(palavraEscapada, 'gi')
         const before = respostafiltrada
         respostafiltrada = respostafiltrada.replace(regex, '[removido]')
