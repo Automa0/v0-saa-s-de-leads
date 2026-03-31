@@ -1,6 +1,6 @@
 'use client'
 
-// Leads table with dispatch tracking
+// Leads table with dispatch tracking and media support - v2
 import { Button } from '@/components/ui/button'
 import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap, Plus, X, Save, Image, Video, Mic, Upload } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'

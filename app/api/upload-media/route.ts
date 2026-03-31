@@ -29,15 +29,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Arquivo muito grande. Máximo: 50MB' }, { status: 400 })
     }
 
-    // Upload para Vercel Blob (público para poder enviar via WhatsApp)
+    // Upload para Vercel Blob (privado - precisa criar rota de acesso)
     const blob = await put(`dispatch-media/${Date.now()}-${file.name}`, file, {
-      access: 'public',
+      access: 'private',
     })
 
-    console.log('[v0] Mídia uploaded:', blob.url)
+    console.log('[v0] Mídia uploaded:', blob.pathname)
+
+    // Construir URL absoluta baseada no host da requisição
+    const host = request.headers.get('host') || 'localhost:3000'
+    const protocol = host.includes('localhost') ? 'http' : 'https'
+    const baseUrl = `${protocol}://${host}`
+    const publicUrl = `${baseUrl}/api/media-file?pathname=${encodeURIComponent(blob.pathname)}`
+
+    console.log('[v0] Mídia URL pública:', publicUrl)
 
     return NextResponse.json({ 
-      url: blob.url,
+      url: publicUrl,
       pathname: blob.pathname,
       contentType: file.type,
       size: file.size,
