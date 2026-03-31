@@ -78,6 +78,7 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
     pauseBlockMin: 2400, // 40 minutos em segundos
     pauseBlockMax: 4200, // 70 minutos em segundos
     stopTime: '19:00',
+    mediaDelay: 3, // Delay entre mídia e texto (segundos)
   })
 
   // Carregar configuração salva ao iniciar
@@ -96,6 +97,7 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
               pauseBlockMin: data.config.pause_block_min || 2400,
               pauseBlockMax: data.config.pause_block_max || 4200,
               stopTime: data.config.stop_time || '19:00',
+              mediaDelay: data.config.media_delay || 3,
             })
             if (data.config.messages && data.config.messages.length > 0) {
               // Converter mensagens antigas (string) para novo formato (MessageWithMedia)
@@ -133,6 +135,7 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
           pause_block_min: config.pauseBlockMin,
           pause_block_max: config.pauseBlockMax,
           stop_time: config.stopTime,
+          media_delay: config.mediaDelay,
           messages: messages.filter(m => m.text.trim().length > 0),
         }),
       })
@@ -169,9 +172,15 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
       
       if (response.ok) {
         const data = await response.json()
+        // Detectar tipo de mídia - verificar nome do arquivo para áudio do WhatsApp
+        // WhatsApp Audio vem como .mp4 mas tem "Audio" no nome
+        const isWhatsAppAudio = file.name.toLowerCase().includes('audio')
         const mediaType = file.type.startsWith('image/') ? 'image' 
+          : isWhatsAppAudio ? 'audio'  // Priorizar detecção por nome para áudios
           : file.type.startsWith('video/') ? 'video'
           : file.type.startsWith('audio/') ? 'audio' : null
+        
+        console.log('[v0] Upload mídia - Arquivo:', file.name, 'MIME:', file.type, 'Tipo detectado:', mediaType)
         
         if (index === 'new') {
           setNewMessage(prev => ({
@@ -329,6 +338,7 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
           mensagem,
           mediaType: randomMsg.mediaType || null,
           mediaUrl: randomMsg.mediaUrl || null,
+          mediaDelay: config.mediaDelay || 3,
         }),
       })
 
@@ -474,6 +484,7 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
               mensagem,
               mediaType: randomMsg.mediaType || null,
               mediaUrl: randomMsg.mediaUrl || null,
+              mediaDelay: config.mediaDelay || 3,
             }),
           })
 

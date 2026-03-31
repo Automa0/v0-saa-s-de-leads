@@ -7,10 +7,10 @@ const EVOLUTION_INSTANCE = process.env.EVOLUTION_INSTANCE || ''
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { numero, mensagem, mediaType, mediaUrl } = body
+    const { numero, mensagem, mediaType, mediaUrl, mediaDelay = 3 } = body
 
     console.log('[v0] Recebido - Número:', numero, '| Mensagem:', mensagem?.substring(0, 50) + '...')
-    console.log('[v0] Mídia:', mediaType, mediaUrl)
+    console.log('[v0] Mídia:', mediaType, mediaUrl, '| Delay entre mensagens:', mediaDelay, 's')
 
     if (!numero || !mensagem) {
       return NextResponse.json(
@@ -25,7 +25,6 @@ export async function POST(request: NextRequest) {
         EVOLUTION_API_KEY: !!EVOLUTION_API_KEY,
         EVOLUTION_INSTANCE: !!EVOLUTION_INSTANCE,
       })
-      console.error('[v0] Configure EVOLUTION_API_URL com a URL pública do ngrok')
       return NextResponse.json(
         { success: false, error: 'Variáveis de ambiente da Evolution API não configuradas' },
         { status: 500 }
@@ -36,110 +35,70 @@ export async function POST(request: NextRequest) {
     const cleanPhone = numero.replace(/\D/g, '')
     const phoneWithCountry = cleanPhone.startsWith('55') ? cleanPhone : '55' + cleanPhone
 
+    // Helper function para delay
+    const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+    // Helper function para enviar texto
+    const sendText = async (text: string) => {
+      const url = `${EVOLUTION_API_URL}/message/sendText/${EVOLUTION_INSTANCE}`
+      return fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'apikey': EVOLUTION_API_KEY },
+        body: JSON.stringify({ number: phoneWithCountry, text }),
+      })
+    }
+
+    // Helper function para enviar mídia
+    const sendMedia = async (type: string, url: string) => {
+      if (type === 'audio') {
+        const endpoint = `${EVOLUTION_API_URL}/message/sendWhatsAppAudio/${EVOLUTION_INSTANCE}`
+        return fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': EVOLUTION_API_KEY },
+          body: JSON.stringify({ number: phoneWithCountry, audio: url }),
+        })
+      } else {
+        const endpoint = `${EVOLUTION_API_URL}/message/sendMedia/${EVOLUTION_INSTANCE}`
+        return fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': EVOLUTION_API_KEY },
+          body: JSON.stringify({ 
+            number: phoneWithCountry, 
+            mediatype: type, 
+            media: url,
+            // SEM caption - mídia vai separada
+          }),
+        })
+      }
+    }
+
     let response: Response
     let data: any = {}
 
-    // Se tiver mídia, enviar mídia primeiro, depois texto
+    // NOVA LÓGICA: Mídia e texto SEMPRE em mensagens separadas
     if (mediaType && mediaUrl) {
-      console.log('[v0] Enviando mídia:', mediaType, mediaUrl)
+      console.log('[v0] Enviando mídia separada:', mediaType)
       
-      // Determinar endpoint baseado no tipo de mídia
-      let mediaEndpoint = ''
-      let mediaBody: any = {}
+      // 1. Enviar mídia primeiro (sem caption)
+      const mediaResponse = await sendMedia(mediaType, mediaUrl)
+      console.log('[v0] Mídia enviada - Status:', mediaResponse.status)
       
-      if (mediaType === 'image') {
-        mediaEndpoint = `${EVOLUTION_API_URL}/message/sendMedia/${EVOLUTION_INSTANCE}`
-        mediaBody = {
-          number: phoneWithCountry,
-          mediatype: 'image',
-          media: mediaUrl,
-          caption: mensagem,
-        }
-      } else if (mediaType === 'video') {
-        mediaEndpoint = `${EVOLUTION_API_URL}/message/sendMedia/${EVOLUTION_INSTANCE}`
-        mediaBody = {
-          number: phoneWithCountry,
-          mediatype: 'video',
-          media: mediaUrl,
-          caption: mensagem,
-        }
-      } else if (mediaType === 'audio') {
-        // Enviar áudio primeiro
-        mediaEndpoint = `${EVOLUTION_API_URL}/message/sendWhatsAppAudio/${EVOLUTION_INSTANCE}`
-        mediaBody = {
-          number: phoneWithCountry,
-          audio: mediaUrl,
-        }
-        
-        // Enviar áudio
-        const audioResponse = await fetch(mediaEndpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'apikey': EVOLUTION_API_KEY,
-          },
-          body: JSON.stringify(mediaBody),
-        })
-        
-        console.log('[v0] Áudio enviado - Status:', audioResponse.status)
-        
-        // Depois enviar texto separado
-        const textUrl = `${EVOLUTION_API_URL}/message/sendText/${EVOLUTION_INSTANCE}`
-        response = await fetch(textUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'apikey': EVOLUTION_API_KEY,
-          },
-          body: JSON.stringify({
-            number: phoneWithCountry,
-            text: mensagem,
-          }),
-        })
-        
-        try {
-          data = await response.json()
-        } catch {
-          data = { error: `HTTP ${response.status}: ${response.statusText}` }
-        }
-        
-        if (!response.ok) {
-          return NextResponse.json(
-            { success: false, error: data.message || data.error || `Erro ${response.status}` },
-            { status: response.status }
-          )
-        }
-        
-        return NextResponse.json({ success: true, data })
+      if (!mediaResponse.ok) {
+        const mediaError = await mediaResponse.json().catch(() => ({ error: 'Erro ao enviar mídia' }))
+        console.error('[v0] Erro ao enviar mídia:', mediaError)
       }
       
-      // Enviar imagem ou vídeo com caption
-      response = await fetch(mediaEndpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': EVOLUTION_API_KEY,
-        },
-        body: JSON.stringify(mediaBody),
-      })
+      // 2. Aguardar delay configurável
+      console.log(`[v0] Aguardando ${mediaDelay}s antes de enviar texto...`)
+      await sleep(mediaDelay * 1000)
+      
+      // 3. Enviar texto separado
+      console.log('[v0] Enviando texto separado...')
+      response = await sendText(mensagem)
     } else {
-      // Enviar apenas texto
-      const url = `${EVOLUTION_API_URL}/message/sendText/${EVOLUTION_INSTANCE}`
-
-      console.log('[v0] Enviando para Evolution API:', url)
-      console.log('[v0] Telefone formatado:', phoneWithCountry)
-
-      response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': EVOLUTION_API_KEY,
-        },
-        body: JSON.stringify({
-          number: phoneWithCountry,
-          text: mensagem,
-        }),
-      })
+      // Apenas texto
+      console.log('[v0] Enviando apenas texto')
+      response = await sendText(mensagem)
     }
 
     console.log('[v0] Resposta Evolution API - Status:', response.status, response.statusText)
@@ -159,7 +118,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    console.log('[v0] Mensagem enviada com sucesso!')
+    console.log('[v0] Mensagens enviadas com sucesso!')
     return NextResponse.json({ success: true, data })
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Erro desconhecido'
