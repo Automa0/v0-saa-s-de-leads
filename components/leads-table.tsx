@@ -1,8 +1,16 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
-import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap, Plus, X, Save } from 'lucide-react'
+import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap, Plus, X, Save, Image, Video, Mic, Upload } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'
+
+// Interface para mensagem com mídia
+interface MessageWithMedia {
+  text: string
+  mediaType?: 'image' | 'video' | 'audio' | null
+  mediaUrl?: string | null
+  mediaFileName?: string | null
+}
 
 interface Lead {
   id: string
@@ -26,12 +34,16 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
   const [sendingId, setSendingId] = useState<string | null>(null)
   const [sendStatus, setSendStatus] = useState<Record<string, 'success' | 'error'>>({})
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  // Múltiplas mensagens para disparo aleatório
-  const [messages, setMessages] = useState<string[]>(['Olá! Vi seu contato e gostaria de apresentar nossos serviços. Podemos conversar?'])
-  const [newMessage, setNewMessage] = useState('')
+  // Múltiplas mensagens para disparo aleatório COM SUPORTE A MÍDIA
+  const [messages, setMessages] = useState<MessageWithMedia[]>([
+    { text: 'Olá! Vi seu contato e gostaria de apresentar nossos serviços. Podemos conversar?', mediaType: null, mediaUrl: null, mediaFileName: null }
+  ])
+  const [newMessage, setNewMessage] = useState<MessageWithMedia>({ text: '', mediaType: null, mediaUrl: null, mediaFileName: null })
   const [isSavingConfig, setIsSavingConfig] = useState(false)
   const [configSaved, setConfigSaved] = useState(false)
   const [isLoadingConfig, setIsLoadingConfig] = useState(false)
+  const [isUploadingMedia, setIsUploadingMedia] = useState<number | 'new' | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   
   const [isAutoDispatching, setIsAutoDispatching] = useState(false)
   const [autoDispatchStatus, setAutoDispatchStatus] = useState<string | null>(null)
@@ -77,7 +89,14 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
               stopTime: data.config.stop_time || '19:00',
             })
             if (data.config.messages && data.config.messages.length > 0) {
-              setMessages(data.config.messages)
+              // Converter mensagens antigas (string) para novo formato (MessageWithMedia)
+              const loadedMessages = data.config.messages.map((m: string | MessageWithMedia) => {
+                if (typeof m === 'string') {
+                  return { text: m, mediaType: null, mediaUrl: null, mediaFileName: null }
+                }
+                return m
+              })
+              setMessages(loadedMessages)
             }
           }
         }
@@ -105,7 +124,7 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
           pause_block_min: config.pauseBlockMin,
           pause_block_max: config.pauseBlockMax,
           stop_time: config.stopTime,
-          messages: messages.filter(m => m.trim().length > 0),
+          messages: messages.filter(m => m.text.trim().length > 0),
         }),
       })
       if (response.ok) {
@@ -121,9 +140,58 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
 
   // Adicionar nova mensagem
   const handleAddMessage = () => {
-    if (newMessage.trim()) {
-      setMessages(prev => [...prev, newMessage.trim()])
-      setNewMessage('')
+    if (newMessage.text.trim()) {
+      setMessages(prev => [...prev, { ...newMessage, text: newMessage.text.trim() }])
+      setNewMessage({ text: '', mediaType: null, mediaUrl: null, mediaFileName: null })
+    }
+  }
+
+  // Upload de mídia
+  const handleMediaUpload = async (file: File, index: number | 'new') => {
+    setIsUploadingMedia(index)
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      
+      const response = await fetch('/api/upload-media', {
+        method: 'POST',
+        body: formData,
+      })
+      
+      if (response.ok) {
+        const data = await response.json()
+        const mediaType = file.type.startsWith('image/') ? 'image' 
+          : file.type.startsWith('video/') ? 'video'
+          : file.type.startsWith('audio/') ? 'audio' : null
+        
+        if (index === 'new') {
+          setNewMessage(prev => ({
+            ...prev,
+            mediaType,
+            mediaUrl: data.url,
+            mediaFileName: file.name,
+          }))
+        } else {
+          setMessages(prev => prev.map((m, i) => 
+            i === index ? { ...m, mediaType, mediaUrl: data.url, mediaFileName: file.name } : m
+          ))
+        }
+      }
+    } catch (error) {
+      console.error('Erro ao fazer upload:', error)
+    } finally {
+      setIsUploadingMedia(null)
+    }
+  }
+
+  // Remover mídia
+  const handleRemoveMedia = (index: number | 'new') => {
+    if (index === 'new') {
+      setNewMessage(prev => ({ ...prev, mediaType: null, mediaUrl: null, mediaFileName: null }))
+    } else {
+      setMessages(prev => prev.map((m, i) => 
+        i === index ? { ...m, mediaType: null, mediaUrl: null, mediaFileName: null } : m
+      ))
     }
   }
 
