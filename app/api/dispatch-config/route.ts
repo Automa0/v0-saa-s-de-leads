@@ -39,6 +39,7 @@ export async function POST(request: NextRequest) {
       pause_block_min,
       pause_block_max,
       stop_time,
+      media_delay,
       messages,
     } = body
 
@@ -61,6 +62,7 @@ export async function POST(request: NextRequest) {
           pause_block_min,
           pause_block_max,
           stop_time,
+          media_delay,
           messages,
           updated_at: new Date().toISOString(),
         })
@@ -78,6 +80,7 @@ export async function POST(request: NextRequest) {
           pause_block_min,
           pause_block_max,
           stop_time,
+          media_delay,
           messages,
         })
         .select()

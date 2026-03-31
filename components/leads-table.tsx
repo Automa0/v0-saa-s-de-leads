@@ -765,6 +765,28 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
               />
             </div>
           </div>
+          
+          {/* Delay entre texto e mídia */}
+          <div className="border-t border-blue-200 pt-3 mt-3">
+            <label className="text-xs font-semibold text-blue-900 block mb-2">
+              Delay entre Texto e Mídia (segundos)
+            </label>
+            <p className="text-xs text-blue-700 mb-2">
+              Tempo de espera entre enviar o texto e enviar a mídia (imagem/vídeo/áudio)
+            </p>
+            <input
+              type="number"
+              min="1"
+              max="60"
+              value={config.mediaDelay}
+              onChange={(e) => setConfig({ ...config, mediaDelay: parseInt(e.target.value) || 3 })}
+              className="w-full px-2 py-1 border border-blue-300 rounded text-sm"
+              placeholder="Ex: 3"
+            />
+            <p className="text-xs text-blue-600 mt-1">
+              Recomendado: 2-5 segundos para parecer mais natural
+            </p>
+          </div>
 
           <div className="flex gap-2">
             <button
