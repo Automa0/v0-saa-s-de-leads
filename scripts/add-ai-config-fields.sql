@@ -1,5 +1,5 @@
 -- Add new AI configuration fields to config table
-ALTER TABLE config
+ALTER TABLE confi
 ADD COLUMN IF NOT EXISTS ai_rules TEXT DEFAULT 'Sem regras definidas',
 ADD COLUMN IF NOT EXISTS ai_instruction TEXT DEFAULT 'Você é um assistente de vendas profissional.',
 ADD COLUMN IF NOT EXISTS ai_style TEXT DEFAULT 'Comunicação clara, profissional e amigável';
