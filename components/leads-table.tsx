@@ -1,8 +1,8 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
-import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap, Plus, X } from 'lucide-react'
-import { useState, useRef } from 'react'
+import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap, Plus, X, Save } from 'lucide-react'
+import { useState, useRef, useEffect } from 'react'
 
 interface Lead {
   id: string
@@ -26,7 +26,13 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
   const [sendingId, setSendingId] = useState<string | null>(null)
   const [sendStatus, setSendStatus] = useState<Record<string, 'success' | 'error'>>({})
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [customMessage, setCustomMessage] = useState('Olá! Vi seu contato e gostaria de apresentar nossos serviços. Podemos conversar?')
+  // Múltiplas mensagens para disparo aleatório
+  const [messages, setMessages] = useState<string[]>(['Olá! Vi seu contato e gostaria de apresentar nossos serviços. Podemos conversar?'])
+  const [newMessage, setNewMessage] = useState('')
+  const [isSavingConfig, setIsSavingConfig] = useState(false)
+  const [configSaved, setConfigSaved] = useState(false)
+  const [isLoadingConfig, setIsLoadingConfig] = useState(false)
+  
   const [isAutoDispatching, setIsAutoDispatching] = useState(false)
   const [autoDispatchStatus, setAutoDispatchStatus] = useState<string | null>(null)
   const [autoDispatchProgress, setAutoDispatchProgress] = useState({ current: 0, total: 0, blockCurrent: 0, blockTotal: 0 })
@@ -53,7 +59,86 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
     stopTime: '19:00',
   })
 
-  // Remove router reference completely
+  // Carregar configuração salva ao iniciar
+  useEffect(() => {
+    const loadConfig = async () => {
+      setIsLoadingConfig(true)
+      try {
+        const response = await fetch('/api/dispatch-config')
+        if (response.ok) {
+          const data = await response.json()
+          if (data.config) {
+            setConfig({
+              blockSize: data.config.block_size || 10,
+              delayMin: data.config.delay_min || 60,
+              delayMax: data.config.delay_max || 240,
+              pauseBlockMin: data.config.pause_block_min || 2400,
+              pauseBlockMax: data.config.pause_block_max || 4200,
+              stopTime: data.config.stop_time || '19:00',
+            })
+            if (data.config.messages && data.config.messages.length > 0) {
+              setMessages(data.config.messages)
+            }
+          }
+        }
+      } catch (error) {
+        console.error('Erro ao carregar config:', error)
+      } finally {
+        setIsLoadingConfig(false)
+      }
+    }
+    loadConfig()
+  }, [])
+
+  // Salvar configuração
+  const handleSaveConfig = async () => {
+    setIsSavingConfig(true)
+    setConfigSaved(false)
+    try {
+      const response = await fetch('/api/dispatch-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          block_size: config.blockSize,
+          delay_min: config.delayMin,
+          delay_max: config.delayMax,
+          pause_block_min: config.pauseBlockMin,
+          pause_block_max: config.pauseBlockMax,
+          stop_time: config.stopTime,
+          messages: messages.filter(m => m.trim().length > 0),
+        }),
+      })
+      if (response.ok) {
+        setConfigSaved(true)
+        setTimeout(() => setConfigSaved(false), 3000)
+      }
+    } catch (error) {
+      console.error('Erro ao salvar config:', error)
+    } finally {
+      setIsSavingConfig(false)
+    }
+  }
+
+  // Adicionar nova mensagem
+  const handleAddMessage = () => {
+    if (newMessage.trim()) {
+      setMessages(prev => [...prev, newMessage.trim()])
+      setNewMessage('')
+    }
+  }
+
+  // Remover mensagem
+  const handleRemoveMessage = (index: number) => {
+    if (messages.length > 1) {
+      setMessages(prev => prev.filter((_, i) => i !== index))
+    }
+  }
+
+  // Selecionar mensagem aleatória
+  const getRandomMessage = () => {
+    const randomIndex = Math.floor(Math.random() * messages.length)
+    return messages[randomIndex]
+  }
 
   const handleDelete = async (id: string) => {
     if (!confirm('Tem certeza que deseja remover este lead?')) return
@@ -134,8 +219,10 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
     setErrorMessage(null)
     
     try {
-      const mensagem = customMessage.replace('{nome}', lead.nome_empresa)
-      console.log('[v0] Mensagem a enviar:', mensagem)
+      // Usar mensagem aleatória das mensagens configuradas
+      const randomMsg = getRandomMessage()
+      const mensagem = randomMsg.replace('{nome}', lead.nome_empresa)
+      console.log('[v0] Mensagem aleatória selecionada:', mensagem)
       console.log('[v0] Iniciando fetch para /api/send-whatsapp...')
 
       const response = await fetch('/api/send-whatsapp', {
@@ -270,9 +357,11 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
         const position = blockStart + i + 1
 
         try {
-          const mensagem = customMessage.replace('{nome}', lead.nome_empresa)
+          // Usar mensagem aleatória para cada lead
+          const randomMsg = getRandomMessage()
+          const mensagem = randomMsg.replace('{nome}', lead.nome_empresa)
           
-          console.log(`[v0] Enviando para ${lead.nome_empresa} (${position}/${total})`)
+          console.log(`[v0] Enviando para ${lead.nome_empresa} (${position}/${total}) - Mensagem #${messages.indexOf(randomMsg) + 1}`)
           setAutoDispatchStatus(`Enviando para ${lead.nome_empresa} (${position}/${total}) - Bloco ${blockNum}/${blocks}`)
           setAutoDispatchProgress({ current: position, total, blockCurrent: blockNum, blockTotal: blocks })
 
@@ -561,26 +650,116 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
             </div>
           </div>
 
-          <button
-            onClick={() => setShowConfig(false)}
-            className="w-full px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded"
-          >
-            Fechar Configurações
-          </button>
+          <div className="flex gap-2">
+            <button
+              onClick={() => setShowConfig(false)}
+              className="flex-1 px-3 py-2 bg-gray-500 hover:bg-gray-600 text-white text-sm font-medium rounded"
+            >
+              Fechar
+            </button>
+            <button
+              onClick={handleSaveConfig}
+              disabled={isSavingConfig}
+              className="flex-1 px-3 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {isSavingConfig ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
+              {isSavingConfig ? 'Salvando...' : 'Salvar Configuração'}
+            </button>
+          </div>
+          
+          {configSaved && (
+            <div className="mt-2 p-2 bg-green-100 border border-green-300 rounded text-sm text-green-800 flex items-center gap-2">
+              <CheckCircle className="h-4 w-4" />
+              Configuração salva com sucesso!
+            </div>
+          )}
         </div>
       )}
 
-      {/* Mensagem personalizada */}
-      <div className="rounded-lg border border-gray-200 bg-white p-3">
-        <label className="text-xs font-semibold text-gray-600 uppercase mb-1 block">
-          Mensagem WhatsApp (use {'{nome}'} para o nome da empresa)
-        </label>
-        <textarea
-          value={customMessage}
-          onChange={(e) => setCustomMessage(e.target.value)}
-          rows={2}
-          className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 resize-none"
-        />
+      {/* Múltiplas Mensagens para Disparo Aleatório */}
+      <div className="rounded-lg border border-gray-200 bg-white p-3 space-y-3">
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-semibold text-gray-600 uppercase">
+            Mensagens WhatsApp (use {'{nome}'} para o nome da empresa)
+          </label>
+          <span className="text-xs text-gray-500">{messages.length} mensagem(ns) - envio aleatório</span>
+        </div>
+        
+        {/* Lista de mensagens existentes */}
+        <div className="space-y-2 max-h-60 overflow-y-auto">
+          {messages.map((msg, index) => (
+            <div key={index} className="relative group">
+              <textarea
+                value={msg}
+                onChange={(e) => {
+                  const newMessages = [...messages]
+                  newMessages[index] = e.target.value
+                  setMessages(newMessages)
+                }}
+                rows={2}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm resize-none pr-10"
+                placeholder="Digite a mensagem..."
+              />
+              {messages.length > 1 && (
+                <button
+                  onClick={() => handleRemoveMessage(index)}
+                  className="absolute top-2 right-2 p-1 bg-red-100 hover:bg-red-200 text-red-600 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                  title="Remover mensagem"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+              <span className="absolute bottom-2 right-2 text-xs text-gray-400">#{index + 1}</span>
+            </div>
+          ))}
+        </div>
+        
+        {/* Adicionar nova mensagem */}
+        <div className="flex gap-2">
+          <textarea
+            value={newMessage}
+            onChange={(e) => setNewMessage(e.target.value)}
+            rows={2}
+            className="flex-1 px-3 py-2 border border-dashed border-gray-300 rounded-lg text-sm resize-none"
+            placeholder="Digite uma nova mensagem para adicionar..."
+          />
+          <Button
+            onClick={handleAddMessage}
+            disabled={!newMessage.trim()}
+            size="sm"
+            className="h-auto"
+          >
+            <Plus className="h-4 w-4 mr-1" />
+            Adicionar
+          </Button>
+        </div>
+        
+        {/* Botão salvar mensagens */}
+        <div className="flex gap-2">
+          <Button
+            onClick={handleSaveConfig}
+            disabled={isSavingConfig}
+            className="flex-1 bg-green-600 hover:bg-green-700"
+          >
+            {isSavingConfig ? (
+              <Loader2 className="h-4 w-4 animate-spin mr-2" />
+            ) : (
+              <Save className="h-4 w-4 mr-2" />
+            )}
+            {isSavingConfig ? 'Salvando...' : 'Salvar Mensagens e Configuração'}
+          </Button>
+        </div>
+        
+        {configSaved && (
+          <div className="p-2 bg-green-100 border border-green-300 rounded text-sm text-green-800 flex items-center gap-2">
+            <CheckCircle className="h-4 w-4" />
+            Configuração e mensagens salvas com sucesso!
+          </div>
+        )}
       </div>
 
       {/* Toolbar */}
