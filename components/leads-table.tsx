@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap, Plus, X, Save, Image, Video, Mic, Upload } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'
 
-// Interface para mensagem com mídia
+// Interface para mensagem com mídia (suporte a imagem, video, audio)
 interface MessageWithMedia {
   text: string
   mediaType?: 'image' | 'video' | 'audio' | null
@@ -289,8 +289,9 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
     try {
       // Usar mensagem aleatória das mensagens configuradas
       const randomMsg = getRandomMessage()
-      const mensagem = randomMsg.replace('{nome}', lead.nome_empresa)
+      const mensagem = randomMsg.text.replace('{nome}', lead.nome_empresa)
       console.log('[v0] Mensagem aleatória selecionada:', mensagem)
+      console.log('[v0] Mídia anexada:', randomMsg.mediaType, randomMsg.mediaUrl)
       console.log('[v0] Iniciando fetch para /api/send-whatsapp...')
 
       const response = await fetch('/api/send-whatsapp', {
@@ -299,6 +300,8 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
         body: JSON.stringify({
           numero: lead.telefone,
           mensagem,
+          mediaType: randomMsg.mediaType || null,
+          mediaUrl: randomMsg.mediaUrl || null,
         }),
       })
 
@@ -427,9 +430,10 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
         try {
           // Usar mensagem aleatória para cada lead
           const randomMsg = getRandomMessage()
-          const mensagem = randomMsg.replace('{nome}', lead.nome_empresa)
+          const mensagem = randomMsg.text.replace('{nome}', lead.nome_empresa)
           
           console.log(`[v0] Enviando para ${lead.nome_empresa} (${position}/${total}) - Mensagem #${messages.indexOf(randomMsg) + 1}`)
+          console.log(`[v0] Mídia: ${randomMsg.mediaType || 'nenhuma'}`)
           setAutoDispatchStatus(`Enviando para ${lead.nome_empresa} (${position}/${total}) - Bloco ${blockNum}/${blocks}`)
           setAutoDispatchProgress({ current: position, total, blockCurrent: blockNum, blockTotal: blocks })
 
@@ -439,6 +443,8 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
             body: JSON.stringify({
               numero: lead.telefone,
               mensagem,
+              mediaType: randomMsg.mediaType || null,
+              mediaUrl: randomMsg.mediaUrl || null,
             }),
           })
 
@@ -758,51 +764,174 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
         </div>
         
         {/* Lista de mensagens existentes */}
-        <div className="space-y-2 max-h-60 overflow-y-auto">
+        <div className="space-y-3 max-h-96 overflow-y-auto">
           {messages.map((msg, index) => (
-            <div key={index} className="relative group">
+            <div key={index} className="relative group border border-gray-200 rounded-lg p-3 bg-gray-50">
+              <div className="flex items-start gap-2">
+                <span className="text-xs font-bold text-gray-500 bg-gray-200 px-2 py-1 rounded">#{index + 1}</span>
+                {messages.length > 1 && (
+                  <button
+                    onClick={() => handleRemoveMessage(index)}
+                    className="p-1 bg-red-100 hover:bg-red-200 text-red-600 rounded"
+                    title="Remover mensagem"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              
               <textarea
-                value={msg}
+                value={msg.text}
                 onChange={(e) => {
                   const newMessages = [...messages]
-                  newMessages[index] = e.target.value
+                  newMessages[index] = { ...newMessages[index], text: e.target.value }
                   setMessages(newMessages)
                 }}
                 rows={2}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm resize-none pr-10"
+                className="w-full mt-2 px-3 py-2 border border-gray-300 rounded-lg text-sm resize-none"
                 placeholder="Digite a mensagem..."
               />
-              {messages.length > 1 && (
+              
+              {/* Botões de mídia */}
+              <div className="flex items-center gap-2 mt-2">
+                <span className="text-xs text-gray-500">Anexar:</span>
+                <input
+                  type="file"
+                  id={`media-upload-${index}`}
+                  className="hidden"
+                  accept="image/*,video/*,audio/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file) handleMediaUpload(file, index)
+                  }}
+                />
                 <button
-                  onClick={() => handleRemoveMessage(index)}
-                  className="absolute top-2 right-2 p-1 bg-red-100 hover:bg-red-200 text-red-600 rounded opacity-0 group-hover:opacity-100 transition-opacity"
-                  title="Remover mensagem"
+                  onClick={() => document.getElementById(`media-upload-${index}`)?.click()}
+                  disabled={isUploadingMedia === index}
+                  className="flex items-center gap-1 px-2 py-1 text-xs bg-blue-100 hover:bg-blue-200 text-blue-700 rounded disabled:opacity-50"
+                  title="Adicionar imagem"
                 >
-                  <X className="h-4 w-4" />
+                  {isUploadingMedia === index ? <Loader2 className="h-3 w-3 animate-spin" /> : <Image className="h-3 w-3" />}
+                  Imagem
                 </button>
+                <button
+                  onClick={() => document.getElementById(`media-upload-${index}`)?.click()}
+                  disabled={isUploadingMedia === index}
+                  className="flex items-center gap-1 px-2 py-1 text-xs bg-purple-100 hover:bg-purple-200 text-purple-700 rounded disabled:opacity-50"
+                  title="Adicionar vídeo"
+                >
+                  <Video className="h-3 w-3" />
+                  Vídeo
+                </button>
+                <button
+                  onClick={() => document.getElementById(`media-upload-${index}`)?.click()}
+                  disabled={isUploadingMedia === index}
+                  className="flex items-center gap-1 px-2 py-1 text-xs bg-orange-100 hover:bg-orange-200 text-orange-700 rounded disabled:opacity-50"
+                  title="Adicionar áudio"
+                >
+                  <Mic className="h-3 w-3" />
+                  Áudio
+                </button>
+              </div>
+              
+              {/* Preview da mídia anexada */}
+              {msg.mediaUrl && (
+                <div className="mt-2 p-2 bg-white border border-gray-200 rounded flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    {msg.mediaType === 'image' && <Image className="h-4 w-4 text-blue-600" />}
+                    {msg.mediaType === 'video' && <Video className="h-4 w-4 text-purple-600" />}
+                    {msg.mediaType === 'audio' && <Mic className="h-4 w-4 text-orange-600" />}
+                    <span className="text-xs text-gray-600 truncate max-w-48">{msg.mediaFileName}</span>
+                  </div>
+                  <button
+                    onClick={() => handleRemoveMedia(index)}
+                    className="p-1 hover:bg-red-100 text-red-500 rounded"
+                    title="Remover mídia"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               )}
-              <span className="absolute bottom-2 right-2 text-xs text-gray-400">#{index + 1}</span>
             </div>
           ))}
         </div>
         
         {/* Adicionar nova mensagem */}
-        <div className="flex gap-2">
+        <div className="border border-dashed border-gray-300 rounded-lg p-3 bg-gray-50">
+          <p className="text-xs font-semibold text-gray-500 mb-2">Adicionar nova mensagem:</p>
           <textarea
-            value={newMessage}
-            onChange={(e) => setNewMessage(e.target.value)}
+            value={newMessage.text}
+            onChange={(e) => setNewMessage(prev => ({ ...prev, text: e.target.value }))}
             rows={2}
-            className="flex-1 px-3 py-2 border border-dashed border-gray-300 rounded-lg text-sm resize-none"
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm resize-none"
             placeholder="Digite uma nova mensagem para adicionar..."
           />
+          
+          {/* Botões de mídia para nova mensagem */}
+          <div className="flex items-center gap-2 mt-2">
+            <span className="text-xs text-gray-500">Anexar:</span>
+            <input
+              type="file"
+              id="media-upload-new"
+              className="hidden"
+              accept="image/*,video/*,audio/*"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) handleMediaUpload(file, 'new')
+              }}
+            />
+            <button
+              onClick={() => document.getElementById('media-upload-new')?.click()}
+              disabled={isUploadingMedia === 'new'}
+              className="flex items-center gap-1 px-2 py-1 text-xs bg-blue-100 hover:bg-blue-200 text-blue-700 rounded disabled:opacity-50"
+            >
+              {isUploadingMedia === 'new' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Image className="h-3 w-3" />}
+              Imagem
+            </button>
+            <button
+              onClick={() => document.getElementById('media-upload-new')?.click()}
+              disabled={isUploadingMedia === 'new'}
+              className="flex items-center gap-1 px-2 py-1 text-xs bg-purple-100 hover:bg-purple-200 text-purple-700 rounded disabled:opacity-50"
+            >
+              <Video className="h-3 w-3" />
+              Vídeo
+            </button>
+            <button
+              onClick={() => document.getElementById('media-upload-new')?.click()}
+              disabled={isUploadingMedia === 'new'}
+              className="flex items-center gap-1 px-2 py-1 text-xs bg-orange-100 hover:bg-orange-200 text-orange-700 rounded disabled:opacity-50"
+            >
+              <Mic className="h-3 w-3" />
+              Áudio
+            </button>
+          </div>
+          
+          {/* Preview da mídia na nova mensagem */}
+          {newMessage.mediaUrl && (
+            <div className="mt-2 p-2 bg-white border border-gray-200 rounded flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                {newMessage.mediaType === 'image' && <Image className="h-4 w-4 text-blue-600" />}
+                {newMessage.mediaType === 'video' && <Video className="h-4 w-4 text-purple-600" />}
+                {newMessage.mediaType === 'audio' && <Mic className="h-4 w-4 text-orange-600" />}
+                <span className="text-xs text-gray-600 truncate max-w-48">{newMessage.mediaFileName}</span>
+              </div>
+              <button
+                onClick={() => handleRemoveMedia('new')}
+                className="p-1 hover:bg-red-100 text-red-500 rounded"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+          
           <Button
             onClick={handleAddMessage}
-            disabled={!newMessage.trim()}
+            disabled={!newMessage.text.trim()}
             size="sm"
-            className="h-auto"
+            className="mt-2 w-full"
           >
             <Plus className="h-4 w-4 mr-1" />
-            Adicionar
+            Adicionar Mensagem
           </Button>
         </div>
         
