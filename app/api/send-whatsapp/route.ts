@@ -75,11 +75,21 @@ export async function POST(request: NextRequest) {
     let response: Response
     let data: any = {}
 
-    // NOVA LÓGICA: Mídia e texto SEMPRE em mensagens separadas
+    // NOVA LÓGICA: TEXTO PRIMEIRO, depois mídia
     if (mediaType && mediaUrl) {
-      console.log('[v0] Enviando mídia separada:', mediaType)
+      console.log('[v0] Enviando texto primeiro, depois mídia:', mediaType)
       
-      // 1. Enviar mídia primeiro (sem caption)
+      // 1. Enviar TEXTO primeiro
+      console.log('[v0] Enviando texto...')
+      response = await sendText(mensagem)
+      console.log('[v0] Texto enviado - Status:', response.status)
+      
+      // 2. Aguardar delay configurável
+      console.log(`[v0] Aguardando ${mediaDelay}s antes de enviar mídia...`)
+      await sleep(mediaDelay * 1000)
+      
+      // 3. Enviar mídia separada (sem caption)
+      console.log('[v0] Enviando mídia...')
       const mediaResponse = await sendMedia(mediaType, mediaUrl)
       console.log('[v0] Mídia enviada - Status:', mediaResponse.status)
       
@@ -87,14 +97,6 @@ export async function POST(request: NextRequest) {
         const mediaError = await mediaResponse.json().catch(() => ({ error: 'Erro ao enviar mídia' }))
         console.error('[v0] Erro ao enviar mídia:', mediaError)
       }
-      
-      // 2. Aguardar delay configurável
-      console.log(`[v0] Aguardando ${mediaDelay}s antes de enviar texto...`)
-      await sleep(mediaDelay * 1000)
-      
-      // 3. Enviar texto separado
-      console.log('[v0] Enviando texto separado...')
-      response = await sendText(mensagem)
     } else {
       // Apenas texto
       console.log('[v0] Enviando apenas texto')
