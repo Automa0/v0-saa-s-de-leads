@@ -1,5 +1,6 @@
 'use client'
 
+// Leads table with dispatch tracking
 import { Button } from '@/components/ui/button'
 import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap, Plus, X, Save, Image, Video, Mic, Upload } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'
@@ -20,6 +21,8 @@ interface Lead {
   termo_busca: string
   endereco?: string
   created_at: string
+  disparado?: boolean
+  disparado_at?: string
 }
 
 interface LeadsTableProps {
@@ -31,6 +34,12 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [activeTab, setActiveTab] = useState<'pending' | 'dispatched'>('pending')
+  
+  // Filtrar leads por status de disparo
+  const pendingLeads = leads.filter(l => !l.disparado)
+  const dispatchedLeads = leads.filter(l => l.disparado)
+  const displayedLeads = activeTab === 'pending' ? pendingLeads : dispatchedLeads
   const [sendingId, setSendingId] = useState<string | null>(null)
   const [sendStatus, setSendStatus] = useState<Record<string, 'success' | 'error'>>({})
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -208,6 +217,24 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
     return messages[randomIndex]
   }
 
+  // Marcar lead como disparado no banco de dados
+  const markAsDispatched = async (leadId: string) => {
+    try {
+      const response = await fetch('/api/leads/mark-dispatched', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: leadId }),
+      })
+      if (response.ok) {
+        setLeads(prev => prev.map(l => 
+          l.id === leadId ? { ...l, disparado: true, disparado_at: new Date().toISOString() } : l
+        ))
+      }
+    } catch (error) {
+      console.error('Erro ao marcar lead como disparado:', error)
+    }
+  }
+
   const handleDelete = async (id: string) => {
     if (!confirm('Tem certeza que deseja remover este lead?')) return
     setDeletingId(id)
@@ -320,6 +347,8 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
       if (response.ok && data.success) {
         console.log('[v0] Mensagem enviada com sucesso!')
         setSendStatus((prev) => ({ ...prev, [lead.id]: 'success' }))
+        // Marcar como disparado
+        await markAsDispatched(lead.id)
         setTimeout(() => setSendStatus((prev) => { const n = {...prev}; delete n[lead.id]; return n }), 3000)
       } else {
         // Extrair mensagem de erro detalhada
@@ -381,7 +410,7 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
     }
 
     if (isAutoDispatching) {
-      setErrorMessage('Um disparo já está em andamento.')
+      setErrorMessage('Um disparo já est�� em andamento.')
       return
     }
 
@@ -453,6 +482,8 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
           if (response.ok && data.success) {
             console.log(`[v0] Enviado com sucesso para ${lead.nome_empresa}`)
             setSendStatus((prev) => ({ ...prev, [lead.id]: 'success' }))
+            // Marcar como disparado
+            await markAsDispatched(lead.id)
           } else {
             console.error(`[v0] Erro ao enviar para ${lead.nome_empresa}:`, data.error)
             setSendStatus((prev) => ({ ...prev, [lead.id]: 'error' }))
@@ -959,14 +990,44 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
         )}
       </div>
 
+      {/* Tabs para separar leads pendentes e disparados */}
+      <div className="flex items-center gap-1 border-b border-gray-200 mb-4">
+        <button
+          onClick={() => { setActiveTab('pending'); setSelectedIds(new Set()) }}
+          className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-colors ${
+            activeTab === 'pending'
+              ? 'bg-white border border-b-white border-gray-200 text-blue-600 -mb-px'
+              : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'
+          }`}
+        >
+          Pendentes ({pendingLeads.length})
+        </button>
+        <button
+          onClick={() => { setActiveTab('dispatched'); setSelectedIds(new Set()) }}
+          className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-colors ${
+            activeTab === 'dispatched'
+              ? 'bg-white border border-b-white border-gray-200 text-green-600 -mb-px'
+              : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'
+          }`}
+        >
+          Disparados ({dispatchedLeads.length})
+        </button>
+      </div>
+
       {/* Toolbar */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
-              checked={selectedIds.size === leads.length && leads.length > 0}
-              onChange={handleSelectAll}
+              checked={selectedIds.size === displayedLeads.length && displayedLeads.length > 0}
+              onChange={() => {
+                if (selectedIds.size === displayedLeads.length) {
+                  setSelectedIds(new Set())
+                } else {
+                  setSelectedIds(new Set(displayedLeads.map(l => l.id)))
+                }
+              }}
               className="rounded cursor-pointer w-4 h-4"
             />
             <span className="text-sm text-gray-600">
@@ -1029,7 +1090,13 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
 
       {/* Lista de Leads */}
       <div className="space-y-0 rounded-lg border border-gray-200 bg-white overflow-hidden">
-        {leads.map((lead) => (
+        {displayedLeads.length === 0 ? (
+          <div className="p-8 text-center text-gray-500">
+            {activeTab === 'pending' 
+              ? 'Nenhum lead pendente. Todos os leads já foram disparados!'
+              : 'Nenhum lead disparado ainda.'}
+          </div>
+        ) : displayedLeads.map((lead) => (
           <div
             key={lead.id}
             className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 hover:bg-gray-50 transition-colors last:border-b-0"
@@ -1042,10 +1109,15 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
               className="rounded cursor-pointer flex-shrink-0"
             />
 
-            {/* Nome + Telefone */}
+            {/* Nome + Telefone + Data de disparo */}
             <div className="flex-1 min-w-0">
               <p className="font-medium text-gray-900 truncate">{lead.nome_empresa}</p>
               <p className="text-sm text-gray-500 truncate">{lead.telefone}</p>
+              {lead.disparado && lead.disparado_at && (
+                <p className="text-xs text-green-600 mt-1">
+                  Disparado em: {new Date(lead.disparado_at).toLocaleString('pt-BR')}
+                </p>
+              )}
             </div>
 
             {/* Status de envio */}
@@ -1054,6 +1126,11 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
             )}
             {sendStatus[lead.id] === 'error' && (
               <XCircle className="h-5 w-5 text-red-500 flex-shrink-0" />
+            )}
+            {lead.disparado && !sendStatus[lead.id] && (
+              <span className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full flex-shrink-0">
+                Enviado
+              </span>
             )}
 
             {/* Botões */}
@@ -1083,6 +1160,7 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
           </div>
         ))}
       </div>
+      
       {/* Modal Criar Lead */}
       {showCreateModal && <CreateLeadModal />}
     </div>
