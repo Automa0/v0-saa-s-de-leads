@@ -122,29 +122,43 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
 
   // Salvar configuração
   const handleSaveConfig = async () => {
+    console.log('[v0] Iniciando salvamento de config...')
     setIsSavingConfig(true)
     setConfigSaved(false)
     try {
+      const payload = {
+        block_size: config.blockSize,
+        delay_min: config.delayMin,
+        delay_max: config.delayMax,
+        pause_block_min: config.pauseBlockMin,
+        pause_block_max: config.pauseBlockMax,
+        stop_time: config.stopTime,
+        media_delay: config.mediaDelay,
+        messages: messages.filter(m => m.text.trim().length > 0),
+      }
+      console.log('[v0] Payload a enviar:', payload)
+      
       const response = await fetch('/api/dispatch-config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          block_size: config.blockSize,
-          delay_min: config.delayMin,
-          delay_max: config.delayMax,
-          pause_block_min: config.pauseBlockMin,
-          pause_block_max: config.pauseBlockMax,
-          stop_time: config.stopTime,
-          media_delay: config.mediaDelay,
-          messages: messages.filter(m => m.text.trim().length > 0),
-        }),
+        body: JSON.stringify(payload),
       })
+      
+      console.log('[v0] Response status:', response.status)
+      const data = await response.json()
+      console.log('[v0] Response data:', data)
+      
       if (response.ok) {
+        console.log('[v0] Config salva com sucesso!')
         setConfigSaved(true)
         setTimeout(() => setConfigSaved(false), 3000)
+      } else {
+        console.error('[v0] Erro ao salvar:', data.error)
+        alert('Erro ao salvar: ' + (data.error || 'Erro desconhecido'))
       }
     } catch (error) {
-      console.error('Erro ao salvar config:', error)
+      console.error('[v0] Erro ao salvar config:', error)
+      alert('Erro ao salvar configuração: ' + error)
     } finally {
       setIsSavingConfig(false)
     }
