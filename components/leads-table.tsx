@@ -1,8 +1,17 @@
 'use client'
 
+// Leads table with dispatch tracking and media support - v2
 import { Button } from '@/components/ui/button'
-import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap, Plus, X } from 'lucide-react'
-import { useState, useRef } from 'react'
+import { MessageCircle, Trash2, Phone, RefreshCw, CheckCircle, XCircle, Loader2, Zap, Plus, X, Save, Image, Video, Mic, Upload } from 'lucide-react'
+import { useState, useRef, useEffect } from 'react'
+
+// Interface para mensagem com mídia (suporte a imagem, video, audio)
+interface MessageWithMedia {
+  text: string
+  mediaType?: 'image' | 'video' | 'audio' | null
+  mediaUrl?: string | null
+  mediaFileName?: string | null
+}
 
 interface Lead {
   id: string
@@ -12,6 +21,8 @@ interface Lead {
   termo_busca: string
   endereco?: string
   created_at: string
+  disparado?: boolean
+  disparado_at?: string
 }
 
 interface LeadsTableProps {
@@ -23,10 +34,26 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [activeTab, setActiveTab] = useState<'pending' | 'dispatched'>('pending')
+  
+  // Filtrar leads por status de disparo
+  const pendingLeads = leads.filter(l => !l.disparado)
+  const dispatchedLeads = leads.filter(l => l.disparado)
+  const displayedLeads = activeTab === 'pending' ? pendingLeads : dispatchedLeads
   const [sendingId, setSendingId] = useState<string | null>(null)
   const [sendStatus, setSendStatus] = useState<Record<string, 'success' | 'error'>>({})
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [customMessage, setCustomMessage] = useState('Olá! Vi seu contato e gostaria de apresentar nossos serviços. Podemos conversar?')
+  // Múltiplas mensagens para disparo aleatório COM SUPORTE A MÍDIA
+  const [messages, setMessages] = useState<MessageWithMedia[]>([
+    { text: 'Olá! Vi seu contato e gostaria de apresentar nossos serviços. Podemos conversar?', mediaType: null, mediaUrl: null, mediaFileName: null }
+  ])
+  const [newMessage, setNewMessage] = useState<MessageWithMedia>({ text: '', mediaType: null, mediaUrl: null, mediaFileName: null })
+  const [isSavingConfig, setIsSavingConfig] = useState(false)
+  const [configSaved, setConfigSaved] = useState(false)
+  const [isLoadingConfig, setIsLoadingConfig] = useState(false)
+  const [isUploadingMedia, setIsUploadingMedia] = useState<number | 'new' | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  
   const [isAutoDispatching, setIsAutoDispatching] = useState(false)
   const [autoDispatchStatus, setAutoDispatchStatus] = useState<string | null>(null)
   const [autoDispatchProgress, setAutoDispatchProgress] = useState({ current: 0, total: 0, blockCurrent: 0, blockTotal: 0 })
@@ -51,9 +78,171 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
     pauseBlockMin: 2400, // 40 minutos em segundos
     pauseBlockMax: 4200, // 70 minutos em segundos
     stopTime: '19:00',
+    mediaDelay: 3, // Delay entre mídia e texto (segundos)
   })
 
-  // Remove router reference completely
+  // Carregar configuração salva ao iniciar
+  useEffect(() => {
+    const loadConfig = async () => {
+      setIsLoadingConfig(true)
+      try {
+        const response = await fetch('/api/dispatch-config')
+        if (response.ok) {
+          const data = await response.json()
+          if (data.config) {
+            setConfig({
+              blockSize: data.config.block_size || 10,
+              delayMin: data.config.delay_min || 60,
+              delayMax: data.config.delay_max || 240,
+              pauseBlockMin: data.config.pause_block_min || 2400,
+              pauseBlockMax: data.config.pause_block_max || 4200,
+              stopTime: data.config.stop_time || '19:00',
+              mediaDelay: data.config.media_delay || 3,
+            })
+            if (data.config.messages && data.config.messages.length > 0) {
+              // Converter mensagens antigas (string) para novo formato (MessageWithMedia)
+              const loadedMessages = data.config.messages.map((m: string | MessageWithMedia) => {
+                if (typeof m === 'string') {
+                  return { text: m, mediaType: null, mediaUrl: null, mediaFileName: null }
+                }
+                return m
+              })
+              setMessages(loadedMessages)
+            }
+          }
+        }
+      } catch (error) {
+        console.error('Erro ao carregar config:', error)
+      } finally {
+        setIsLoadingConfig(false)
+      }
+    }
+    loadConfig()
+  }, [])
+
+  // Salvar configuração
+  const handleSaveConfig = async () => {
+    setIsSavingConfig(true)
+    setConfigSaved(false)
+    try {
+      const response = await fetch('/api/dispatch-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          block_size: config.blockSize,
+          delay_min: config.delayMin,
+          delay_max: config.delayMax,
+          pause_block_min: config.pauseBlockMin,
+          pause_block_max: config.pauseBlockMax,
+          stop_time: config.stopTime,
+          media_delay: config.mediaDelay,
+          messages: messages.filter(m => m.text.trim().length > 0),
+        }),
+      })
+      if (response.ok) {
+        setConfigSaved(true)
+        setTimeout(() => setConfigSaved(false), 3000)
+      }
+    } catch (error) {
+      console.error('Erro ao salvar config:', error)
+    } finally {
+      setIsSavingConfig(false)
+    }
+  }
+
+  // Adicionar nova mensagem
+  const handleAddMessage = () => {
+    if (newMessage.text.trim()) {
+      setMessages(prev => [...prev, { ...newMessage, text: newMessage.text.trim() }])
+      setNewMessage({ text: '', mediaType: null, mediaUrl: null, mediaFileName: null })
+    }
+  }
+
+  // Upload de mídia
+  const handleMediaUpload = async (file: File, index: number | 'new') => {
+    setIsUploadingMedia(index)
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      
+      const response = await fetch('/api/upload-media', {
+        method: 'POST',
+        body: formData,
+      })
+      
+      if (response.ok) {
+        const data = await response.json()
+        // Detectar tipo de mídia - verificar nome do arquivo para áudio do WhatsApp
+        // WhatsApp Audio vem como .mp4 mas tem "Audio" no nome
+        const isWhatsAppAudio = file.name.toLowerCase().includes('audio')
+        const mediaType = file.type.startsWith('image/') ? 'image' 
+          : isWhatsAppAudio ? 'audio'  // Priorizar detecção por nome para áudios
+          : file.type.startsWith('video/') ? 'video'
+          : file.type.startsWith('audio/') ? 'audio' : null
+        
+        console.log('[v0] Upload mídia - Arquivo:', file.name, 'MIME:', file.type, 'Tipo detectado:', mediaType)
+        
+        if (index === 'new') {
+          setNewMessage(prev => ({
+            ...prev,
+            mediaType,
+            mediaUrl: data.url,
+            mediaFileName: file.name,
+          }))
+        } else {
+          setMessages(prev => prev.map((m, i) => 
+            i === index ? { ...m, mediaType, mediaUrl: data.url, mediaFileName: file.name } : m
+          ))
+        }
+      }
+    } catch (error) {
+      console.error('Erro ao fazer upload:', error)
+    } finally {
+      setIsUploadingMedia(null)
+    }
+  }
+
+  // Remover mídia
+  const handleRemoveMedia = (index: number | 'new') => {
+    if (index === 'new') {
+      setNewMessage(prev => ({ ...prev, mediaType: null, mediaUrl: null, mediaFileName: null }))
+    } else {
+      setMessages(prev => prev.map((m, i) => 
+        i === index ? { ...m, mediaType: null, mediaUrl: null, mediaFileName: null } : m
+      ))
+    }
+  }
+
+  // Remover mensagem
+  const handleRemoveMessage = (index: number) => {
+    if (messages.length > 1) {
+      setMessages(prev => prev.filter((_, i) => i !== index))
+    }
+  }
+
+  // Selecionar mensagem aleatória
+  const getRandomMessage = () => {
+    const randomIndex = Math.floor(Math.random() * messages.length)
+    return messages[randomIndex]
+  }
+
+  // Marcar lead como disparado no banco de dados
+  const markAsDispatched = async (leadId: string) => {
+    try {
+      const response = await fetch('/api/leads/mark-dispatched', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: leadId }),
+      })
+      if (response.ok) {
+        setLeads(prev => prev.map(l => 
+          l.id === leadId ? { ...l, disparado: true, disparado_at: new Date().toISOString() } : l
+        ))
+      }
+    } catch (error) {
+      console.error('Erro ao marcar lead como disparado:', error)
+    }
+  }
 
   const handleDelete = async (id: string) => {
     if (!confirm('Tem certeza que deseja remover este lead?')) return
@@ -134,8 +323,11 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
     setErrorMessage(null)
     
     try {
-      const mensagem = customMessage.replace('{nome}', lead.nome_empresa)
-      console.log('[v0] Mensagem a enviar:', mensagem)
+      // Usar mensagem aleatória das mensagens configuradas
+      const randomMsg = getRandomMessage()
+      const mensagem = randomMsg.text.replace('{nome}', lead.nome_empresa)
+      console.log('[v0] Mensagem aleatória selecionada:', mensagem)
+      console.log('[v0] Mídia anexada:', randomMsg.mediaType, randomMsg.mediaUrl)
       console.log('[v0] Iniciando fetch para /api/send-whatsapp...')
 
       const response = await fetch('/api/send-whatsapp', {
@@ -144,6 +336,9 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
         body: JSON.stringify({
           numero: lead.telefone,
           mensagem,
+          mediaType: randomMsg.mediaType || null,
+          mediaUrl: randomMsg.mediaUrl || null,
+          mediaDelay: config.mediaDelay || 3,
         }),
       })
 
@@ -162,6 +357,8 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
       if (response.ok && data.success) {
         console.log('[v0] Mensagem enviada com sucesso!')
         setSendStatus((prev) => ({ ...prev, [lead.id]: 'success' }))
+        // Marcar como disparado
+        await markAsDispatched(lead.id)
         setTimeout(() => setSendStatus((prev) => { const n = {...prev}; delete n[lead.id]; return n }), 3000)
       } else {
         // Extrair mensagem de erro detalhada
@@ -223,7 +420,7 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
     }
 
     if (isAutoDispatching) {
-      setErrorMessage('Um disparo já está em andamento.')
+      setErrorMessage('Um disparo já est�� em andamento.')
       return
     }
 
@@ -270,9 +467,12 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
         const position = blockStart + i + 1
 
         try {
-          const mensagem = customMessage.replace('{nome}', lead.nome_empresa)
+          // Usar mensagem aleatória para cada lead
+          const randomMsg = getRandomMessage()
+          const mensagem = randomMsg.text.replace('{nome}', lead.nome_empresa)
           
-          console.log(`[v0] Enviando para ${lead.nome_empresa} (${position}/${total})`)
+          console.log(`[v0] Enviando para ${lead.nome_empresa} (${position}/${total}) - Mensagem #${messages.indexOf(randomMsg) + 1}`)
+          console.log(`[v0] Mídia: ${randomMsg.mediaType || 'nenhuma'}`)
           setAutoDispatchStatus(`Enviando para ${lead.nome_empresa} (${position}/${total}) - Bloco ${blockNum}/${blocks}`)
           setAutoDispatchProgress({ current: position, total, blockCurrent: blockNum, blockTotal: blocks })
 
@@ -282,6 +482,9 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
             body: JSON.stringify({
               numero: lead.telefone,
               mensagem,
+              mediaType: randomMsg.mediaType || null,
+              mediaUrl: randomMsg.mediaUrl || null,
+              mediaDelay: config.mediaDelay || 3,
             }),
           })
 
@@ -290,6 +493,8 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
           if (response.ok && data.success) {
             console.log(`[v0] Enviado com sucesso para ${lead.nome_empresa}`)
             setSendStatus((prev) => ({ ...prev, [lead.id]: 'success' }))
+            // Marcar como disparado
+            await markAsDispatched(lead.id)
           } else {
             console.error(`[v0] Erro ao enviar para ${lead.nome_empresa}:`, data.error)
             setSendStatus((prev) => ({ ...prev, [lead.id]: 'error' }))
@@ -560,27 +765,286 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
               />
             </div>
           </div>
+          
+          {/* Delay entre texto e mídia */}
+          <div className="border-t border-blue-200 pt-3 mt-3">
+            <label className="text-xs font-semibold text-blue-900 block mb-2">
+              Delay entre Texto e Mídia (segundos)
+            </label>
+            <p className="text-xs text-blue-700 mb-2">
+              Tempo de espera entre enviar o texto e enviar a mídia (imagem/vídeo/áudio)
+            </p>
+            <input
+              type="number"
+              min="1"
+              max="60"
+              value={config.mediaDelay}
+              onChange={(e) => setConfig({ ...config, mediaDelay: parseInt(e.target.value) || 3 })}
+              className="w-full px-2 py-1 border border-blue-300 rounded text-sm"
+              placeholder="Ex: 3"
+            />
+            <p className="text-xs text-blue-600 mt-1">
+              Recomendado: 2-5 segundos para parecer mais natural
+            </p>
+          </div>
 
-          <button
-            onClick={() => setShowConfig(false)}
-            className="w-full px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded"
-          >
-            Fechar Configurações
-          </button>
+          <div className="flex gap-2">
+            <button
+              onClick={() => setShowConfig(false)}
+              className="flex-1 px-3 py-2 bg-gray-500 hover:bg-gray-600 text-white text-sm font-medium rounded"
+            >
+              Fechar
+            </button>
+            <button
+              onClick={handleSaveConfig}
+              disabled={isSavingConfig}
+              className="flex-1 px-3 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {isSavingConfig ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
+              {isSavingConfig ? 'Salvando...' : 'Salvar Configuração'}
+            </button>
+          </div>
+          
+          {configSaved && (
+            <div className="mt-2 p-2 bg-green-100 border border-green-300 rounded text-sm text-green-800 flex items-center gap-2">
+              <CheckCircle className="h-4 w-4" />
+              Configuração salva com sucesso!
+            </div>
+          )}
         </div>
       )}
 
-      {/* Mensagem personalizada */}
-      <div className="rounded-lg border border-gray-200 bg-white p-3">
-        <label className="text-xs font-semibold text-gray-600 uppercase mb-1 block">
-          Mensagem WhatsApp (use {'{nome}'} para o nome da empresa)
-        </label>
-        <textarea
-          value={customMessage}
-          onChange={(e) => setCustomMessage(e.target.value)}
-          rows={2}
-          className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 resize-none"
-        />
+      {/* Múltiplas Mensagens para Disparo Aleatório */}
+      <div className="rounded-lg border border-gray-200 bg-white p-3 space-y-3">
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-semibold text-gray-600 uppercase">
+            Mensagens WhatsApp (use {'{nome}'} para o nome da empresa)
+          </label>
+          <span className="text-xs text-gray-500">{messages.length} mensagem(ns) - envio aleatório</span>
+        </div>
+        
+        {/* Lista de mensagens existentes */}
+        <div className="space-y-3 max-h-96 overflow-y-auto">
+          {messages.map((msg, index) => (
+            <div key={index} className="relative group border border-gray-200 rounded-lg p-3 bg-gray-50">
+              <div className="flex items-start gap-2">
+                <span className="text-xs font-bold text-gray-500 bg-gray-200 px-2 py-1 rounded">#{index + 1}</span>
+                {messages.length > 1 && (
+                  <button
+                    onClick={() => handleRemoveMessage(index)}
+                    className="p-1 bg-red-100 hover:bg-red-200 text-red-600 rounded"
+                    title="Remover mensagem"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              
+              <textarea
+                value={msg.text}
+                onChange={(e) => {
+                  const newMessages = [...messages]
+                  newMessages[index] = { ...newMessages[index], text: e.target.value }
+                  setMessages(newMessages)
+                }}
+                rows={2}
+                className="w-full mt-2 px-3 py-2 border border-gray-300 rounded-lg text-sm resize-none"
+                placeholder="Digite a mensagem..."
+              />
+              
+              {/* Botões de mídia */}
+              <div className="flex items-center gap-2 mt-2">
+                <span className="text-xs text-gray-500">Anexar:</span>
+                <input
+                  type="file"
+                  id={`media-upload-${index}`}
+                  className="hidden"
+                  accept="image/*,video/*,audio/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file) handleMediaUpload(file, index)
+                  }}
+                />
+                <button
+                  onClick={() => document.getElementById(`media-upload-${index}`)?.click()}
+                  disabled={isUploadingMedia === index}
+                  className="flex items-center gap-1 px-2 py-1 text-xs bg-blue-100 hover:bg-blue-200 text-blue-700 rounded disabled:opacity-50"
+                  title="Adicionar imagem"
+                >
+                  {isUploadingMedia === index ? <Loader2 className="h-3 w-3 animate-spin" /> : <Image className="h-3 w-3" />}
+                  Imagem
+                </button>
+                <button
+                  onClick={() => document.getElementById(`media-upload-${index}`)?.click()}
+                  disabled={isUploadingMedia === index}
+                  className="flex items-center gap-1 px-2 py-1 text-xs bg-purple-100 hover:bg-purple-200 text-purple-700 rounded disabled:opacity-50"
+                  title="Adicionar vídeo"
+                >
+                  <Video className="h-3 w-3" />
+                  Vídeo
+                </button>
+                <button
+                  onClick={() => document.getElementById(`media-upload-${index}`)?.click()}
+                  disabled={isUploadingMedia === index}
+                  className="flex items-center gap-1 px-2 py-1 text-xs bg-orange-100 hover:bg-orange-200 text-orange-700 rounded disabled:opacity-50"
+                  title="Adicionar áudio"
+                >
+                  <Mic className="h-3 w-3" />
+                  Áudio
+                </button>
+              </div>
+              
+              {/* Preview da mídia anexada */}
+              {msg.mediaUrl && (
+                <div className="mt-2 p-2 bg-white border border-gray-200 rounded flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    {msg.mediaType === 'image' && <Image className="h-4 w-4 text-blue-600" />}
+                    {msg.mediaType === 'video' && <Video className="h-4 w-4 text-purple-600" />}
+                    {msg.mediaType === 'audio' && <Mic className="h-4 w-4 text-orange-600" />}
+                    <span className="text-xs text-gray-600 truncate max-w-48">{msg.mediaFileName}</span>
+                  </div>
+                  <button
+                    onClick={() => handleRemoveMedia(index)}
+                    className="p-1 hover:bg-red-100 text-red-500 rounded"
+                    title="Remover mídia"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        
+        {/* Adicionar nova mensagem */}
+        <div className="border border-dashed border-gray-300 rounded-lg p-3 bg-gray-50">
+          <p className="text-xs font-semibold text-gray-500 mb-2">Adicionar nova mensagem:</p>
+          <textarea
+            value={newMessage.text}
+            onChange={(e) => setNewMessage(prev => ({ ...prev, text: e.target.value }))}
+            rows={2}
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm resize-none"
+            placeholder="Digite uma nova mensagem para adicionar..."
+          />
+          
+          {/* Botões de mídia para nova mensagem */}
+          <div className="flex items-center gap-2 mt-2">
+            <span className="text-xs text-gray-500">Anexar:</span>
+            <input
+              type="file"
+              id="media-upload-new"
+              className="hidden"
+              accept="image/*,video/*,audio/*"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) handleMediaUpload(file, 'new')
+              }}
+            />
+            <button
+              onClick={() => document.getElementById('media-upload-new')?.click()}
+              disabled={isUploadingMedia === 'new'}
+              className="flex items-center gap-1 px-2 py-1 text-xs bg-blue-100 hover:bg-blue-200 text-blue-700 rounded disabled:opacity-50"
+            >
+              {isUploadingMedia === 'new' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Image className="h-3 w-3" />}
+              Imagem
+            </button>
+            <button
+              onClick={() => document.getElementById('media-upload-new')?.click()}
+              disabled={isUploadingMedia === 'new'}
+              className="flex items-center gap-1 px-2 py-1 text-xs bg-purple-100 hover:bg-purple-200 text-purple-700 rounded disabled:opacity-50"
+            >
+              <Video className="h-3 w-3" />
+              Vídeo
+            </button>
+            <button
+              onClick={() => document.getElementById('media-upload-new')?.click()}
+              disabled={isUploadingMedia === 'new'}
+              className="flex items-center gap-1 px-2 py-1 text-xs bg-orange-100 hover:bg-orange-200 text-orange-700 rounded disabled:opacity-50"
+            >
+              <Mic className="h-3 w-3" />
+              Áudio
+            </button>
+          </div>
+          
+          {/* Preview da mídia na nova mensagem */}
+          {newMessage.mediaUrl && (
+            <div className="mt-2 p-2 bg-white border border-gray-200 rounded flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                {newMessage.mediaType === 'image' && <Image className="h-4 w-4 text-blue-600" />}
+                {newMessage.mediaType === 'video' && <Video className="h-4 w-4 text-purple-600" />}
+                {newMessage.mediaType === 'audio' && <Mic className="h-4 w-4 text-orange-600" />}
+                <span className="text-xs text-gray-600 truncate max-w-48">{newMessage.mediaFileName}</span>
+              </div>
+              <button
+                onClick={() => handleRemoveMedia('new')}
+                className="p-1 hover:bg-red-100 text-red-500 rounded"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+          
+          <Button
+            onClick={handleAddMessage}
+            disabled={!newMessage.text.trim()}
+            size="sm"
+            className="mt-2 w-full"
+          >
+            <Plus className="h-4 w-4 mr-1" />
+            Adicionar Mensagem
+          </Button>
+        </div>
+        
+        {/* Botão salvar mensagens */}
+        <div className="flex gap-2">
+          <Button
+            onClick={handleSaveConfig}
+            disabled={isSavingConfig}
+            className="flex-1 bg-green-600 hover:bg-green-700"
+          >
+            {isSavingConfig ? (
+              <Loader2 className="h-4 w-4 animate-spin mr-2" />
+            ) : (
+              <Save className="h-4 w-4 mr-2" />
+            )}
+            {isSavingConfig ? 'Salvando...' : 'Salvar Mensagens e Configuração'}
+          </Button>
+        </div>
+        
+        {configSaved && (
+          <div className="p-2 bg-green-100 border border-green-300 rounded text-sm text-green-800 flex items-center gap-2">
+            <CheckCircle className="h-4 w-4" />
+            Configuração e mensagens salvas com sucesso!
+          </div>
+        )}
+      </div>
+
+      {/* Tabs para separar leads pendentes e disparados */}
+      <div className="flex items-center gap-1 border-b border-gray-200 mb-4">
+        <button
+          onClick={() => { setActiveTab('pending'); setSelectedIds(new Set()) }}
+          className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-colors ${
+            activeTab === 'pending'
+              ? 'bg-white border border-b-white border-gray-200 text-blue-600 -mb-px'
+              : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'
+          }`}
+        >
+          Pendentes ({pendingLeads.length})
+        </button>
+        <button
+          onClick={() => { setActiveTab('dispatched'); setSelectedIds(new Set()) }}
+          className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-colors ${
+            activeTab === 'dispatched'
+              ? 'bg-white border border-b-white border-gray-200 text-green-600 -mb-px'
+              : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'
+          }`}
+        >
+          Disparados ({dispatchedLeads.length})
+        </button>
       </div>
 
       {/* Toolbar */}
@@ -589,8 +1053,14 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
-              checked={selectedIds.size === leads.length && leads.length > 0}
-              onChange={handleSelectAll}
+              checked={selectedIds.size === displayedLeads.length && displayedLeads.length > 0}
+              onChange={() => {
+                if (selectedIds.size === displayedLeads.length) {
+                  setSelectedIds(new Set())
+                } else {
+                  setSelectedIds(new Set(displayedLeads.map(l => l.id)))
+                }
+              }}
               className="rounded cursor-pointer w-4 h-4"
             />
             <span className="text-sm text-gray-600">
@@ -653,7 +1123,13 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
 
       {/* Lista de Leads */}
       <div className="space-y-0 rounded-lg border border-gray-200 bg-white overflow-hidden">
-        {leads.map((lead) => (
+        {displayedLeads.length === 0 ? (
+          <div className="p-8 text-center text-gray-500">
+            {activeTab === 'pending' 
+              ? 'Nenhum lead pendente. Todos os leads já foram disparados!'
+              : 'Nenhum lead disparado ainda.'}
+          </div>
+        ) : displayedLeads.map((lead) => (
           <div
             key={lead.id}
             className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 hover:bg-gray-50 transition-colors last:border-b-0"
@@ -666,10 +1142,15 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
               className="rounded cursor-pointer flex-shrink-0"
             />
 
-            {/* Nome + Telefone */}
+            {/* Nome + Telefone + Data de disparo */}
             <div className="flex-1 min-w-0">
               <p className="font-medium text-gray-900 truncate">{lead.nome_empresa}</p>
               <p className="text-sm text-gray-500 truncate">{lead.telefone}</p>
+              {lead.disparado && lead.disparado_at && (
+                <p className="text-xs text-green-600 mt-1">
+                  Disparado em: {new Date(lead.disparado_at).toLocaleString('pt-BR')}
+                </p>
+              )}
             </div>
 
             {/* Status de envio */}
@@ -678,6 +1159,11 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
             )}
             {sendStatus[lead.id] === 'error' && (
               <XCircle className="h-5 w-5 text-red-500 flex-shrink-0" />
+            )}
+            {lead.disparado && !sendStatus[lead.id] && (
+              <span className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full flex-shrink-0">
+                Enviado
+              </span>
             )}
 
             {/* Botões */}
@@ -707,6 +1193,7 @@ export function LeadsTable({ leads: initialLeads }: LeadsTableProps) {
           </div>
         ))}
       </div>
+      
       {/* Modal Criar Lead */}
       {showCreateModal && <CreateLeadModal />}
     </div>
